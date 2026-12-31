@@ -25,6 +25,7 @@ import {
   MAX_CONCURRENT_FETCHES,
   TIMED_OUT_MESSAGE,
 } from "./feed-timeout";
+import { mergeFeedHistoryItems } from "./feed-parser/feed-retention";
 import { globalFetchSemaphore } from "./feed-parser/fetch-semaphore";
 import type { ImportBatchSummary } from "./import-announcements";
 import { setCssProps } from "../utils/platform-utils";
@@ -61,6 +62,7 @@ interface FeedParserLike {
  * @property {Function} [isGlobalOperationCancelled] Returns true if the active global operation was cancelled
  * @property {Function} [onFeedImported] Called each time a queued feed finishes importing successfully
  * @property {Function} [onImportQueueDrained] Called once the background import queue finishes draining (unless the run was cancelled), with the batch's processed and failed counts. Callers use this to surface a completion Notice and one failure message per batch — the service itself never shows one.
+ * @property {Function} [onImportQueueCancelled] Called once when the user cancels a background import batch.
  */
 export interface BackgroundImportServiceDeps {
   feedParser: FeedParserLike;
@@ -78,6 +80,7 @@ export interface BackgroundImportServiceDeps {
   isGlobalOperationCancelled?: () => boolean;
   onFeedImported?: (feed: Feed) => void;
   onImportQueueDrained?: (summary: ImportBatchSummary) => void;
+  onImportQueueCancelled?: () => void;
 }
 
 // ── Service ──────────────────────────────────────────────────────────────────
@@ -107,6 +110,7 @@ export class BackgroundImportService {
   private readonly isGlobalOperationCancelled?: () => boolean;
   private readonly onFeedImported?: (feed: Feed) => void;
   private readonly onImportQueueDrained?: (summary: ImportBatchSummary) => void;
+  private readonly onImportQueueCancelled?: () => void;
 
   // ── State ──────────────────────────────────────────────────────────────────
 
@@ -143,6 +147,7 @@ export class BackgroundImportService {
     this.isGlobalOperationCancelled = deps.isGlobalOperationCancelled;
     this.onFeedImported = deps.onFeedImported;
     this.onImportQueueDrained = deps.onImportQueueDrained;
+    this.onImportQueueCancelled = deps.onImportQueueCancelled;
   }
 
   // ── Public API ─────────────────────────────────────────────────────────────
@@ -439,6 +444,7 @@ export class BackgroundImportService {
     if (!this.importStatusBarItem) {
       this.importStatusBarItem = createImportStatusBarItem(
         this.addStatusBarItem,
+        this.backgroundImportTotalCount,
       );
     }
 
@@ -490,6 +496,8 @@ export class BackgroundImportService {
       // Capture cancellation before endGlobalOperation() resets it below —
       // otherwise the restart guard would always see "not cancelled".
       const wasCancelled = this.isGlobalOperationCancelled?.() ?? false;
+
+      if (wasCancelled) this.onImportQueueCancelled?.();
 
       if (wasCancelled && this.backgroundImportQueue.length > 0) {
         // A cancelled worker (see processBackgroundImportWorker) exits
@@ -848,9 +856,14 @@ export class BackgroundImportService {
       language: parsedFeed.language ?? existingFeed.language,
       iconUrl: parsedFeed.iconUrl ?? existingFeed.iconUrl,
       mediaType: parsedFeed.mediaType ?? existingFeed.mediaType,
-      items: parsedFeed.items.slice(
-        0,
-        existingFeed.maxItemsLimit || settings.maxItems,
+      // Articles the feed already holds stay, such as starred ones imported
+      // while this fetch was still waiting.
+      items: mergeFeedHistoryItems(
+        parsedFeed.items.slice(
+          0,
+          existingFeed.maxItemsLimit || settings.maxItems,
+        ),
+        existingFeed.items,
       ),
       lastUpdated: Date.now(),
     };
@@ -880,6 +893,12 @@ export class BackgroundImportService {
       );
       if (textSpan) {
         textSpan.textContent = `Fetching articles: ${current}/${total} - ${currentFeedTitle}`;
+        textSpan.setAttribute("aria-valuemax", String(total));
+        textSpan.setAttribute("aria-valuenow", String(current));
+        textSpan.setAttribute(
+          "aria-valuetext",
+          `${current} of ${total} feeds processed. Currently fetching ${currentFeedTitle}.`,
+        );
       }
     }
   }

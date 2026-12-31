@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   findAuditIssue,
+  findActiveChangelogFragmentsIssue,
   findChangelogHeadingIssue,
   findPrematureBumpIssue,
   findPublicReleaseNotesIssue,
-  findUnarchivedPlanIssues,
   findUnreleasedLeftoverIssue,
   findWorkingTreeIssue,
   isValidTargetVersion,
@@ -97,6 +97,20 @@ describe("findUnreleasedLeftoverIssue", () => {
   });
 });
 
+describe("findActiveChangelogFragmentsIssue", () => {
+  it("passes when every fragment has been archived", () => {
+    expect(findActiveChangelogFragmentsIssue(["archive"])).toBeNull();
+  });
+
+  it("requires active fragments to be compiled before release", () => {
+    expect(
+      findActiveChangelogFragmentsIssue(["1839-article-references.md"]),
+    ).toMatchObject({
+      filePath: "changelog/",
+    });
+  });
+});
+
 describe("findPublicReleaseNotesIssue", () => {
   it("passes when the version has a public summary", () => {
     expect(
@@ -122,36 +136,6 @@ describe("findPrematureBumpIssue", () => {
     expect(
       findPrematureBumpIssue("2.7.0", { "2.6.0": "1.8.7", "2.7.0": "1.8.7" }),
     ).toMatchObject({ filePath: "versions.json" });
-  });
-});
-
-describe("findUnarchivedPlanIssues", () => {
-  it("returns nothing when no plans await archiving", () => {
-    expect(findUnarchivedPlanIssues([], "2.7.0")).toEqual([]);
-  });
-
-  it("flags each plan still sitting under unreleased", () => {
-    const issues = findUnarchivedPlanIssues(
-      [
-        "docs/archive/plans/unreleased/315-shard-state-gc.md",
-        "docs/archive/plans/unreleased/331-decouple-star-from-tags.md",
-      ],
-      "2.7.0",
-    );
-
-    expect(issues).toHaveLength(2);
-    expect(issues[0].filePath).toBe(
-      "docs/archive/plans/unreleased/315-shard-state-gc.md",
-    );
-    expect(issues[0].reason).toContain("docs/archive/plans/v2.7.0/");
-  });
-
-  it("flags a plan nested in its own ticket folder", () => {
-    const nested =
-      "docs/archive/plans/unreleased/254-export-bundle-hierarchy/tickets/01-build.md";
-    const issues = findUnarchivedPlanIssues([nested], "2.7.0");
-
-    expect(issues[0].filePath).toBe(nested);
   });
 });
 

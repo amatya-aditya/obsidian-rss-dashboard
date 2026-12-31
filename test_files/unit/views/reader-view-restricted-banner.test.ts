@@ -112,6 +112,7 @@ describe("ReaderView restricted-content handling", () => {
       item.link,
       undefined,
       10,
+      { includeArticleReferencesAndCredits: true },
     );
     expect(item.restrictedReason).toBe(RESTRICTED_ARTICLE_REASON);
 

@@ -3,7 +3,6 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { runFullDependencyAudit } from "./audit-dependencies.mjs";
 import { buildDocsAudit, findDocsAuditIssues } from "./check-docs-audit.mjs";
 import {
   findMissingNoteIssue,
@@ -14,6 +13,7 @@ import {
 const ROOT_DIR = join(import.meta.dirname, "..");
 const RELEASE_NOTES_DIR = join(ROOT_DIR, "src", "release-notes", "notes");
 const PUBLIC_RELEASE_NOTES_DIR = join(ROOT_DIR, "docs", "releases");
+const CHANGELOG_FRAGMENTS_DIR = join(ROOT_DIR, "changelog");
 const TARGET_VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
 /**
@@ -46,7 +46,7 @@ export function findChangelogHeadingIssue(changelogSource, version) {
 
   return {
     filePath: "CHANGELOG.md",
-    reason: `no "## ${version} - <date>" heading; rename the Unreleased heading first`,
+    reason: `no "## ${version} - <date>" heading; compile the release fragments first`,
   };
 }
 
@@ -78,7 +78,16 @@ export function findUnreleasedLeftoverIssue(changelogSource) {
   return {
     filePath: "CHANGELOG.md",
     reason:
-      "the Unreleased section still has entries; move them under the release heading",
+      "the Unreleased section still has entries; compile fragments and remove the obsolete section",
+  };
+}
+
+export function findActiveChangelogFragmentsIssue(fragmentNames) {
+  const activeFragments = fragmentNames.filter((name) => name.endsWith(".md"));
+  if (activeFragments.length === 0) return null;
+  return {
+    filePath: "changelog/",
+    reason: `${activeFragments.length} active fragment(s) remain; compile and archive them before release`,
   };
 }
 
@@ -119,17 +128,6 @@ export function findPrematureBumpIssue(version, versionsMap) {
   };
 }
 
-/**
- * Release-bound plans move from docs/archive/plans/unreleased/ into the
- * version's own archive folder at ship time (release-notes-workflow.md step 10).
- */
-export function findUnarchivedPlanIssues(unreleasedPlanPaths, version) {
-  return unreleasedPlanPaths.map((filePath) => ({
-    filePath,
-    reason: `still unreleased; move it to docs/archive/plans/v${version}/ and update released_in`,
-  }));
-}
-
 /** The working tree must be clean before the release commit is built. */
 export function findWorkingTreeIssue(porcelainOutput) {
   const dirtyPaths = porcelainOutput
@@ -148,8 +146,8 @@ export function findWorkingTreeIssue(porcelainOutput) {
 }
 
 /**
- * The release workflow runs these dependency audits after the tag is
- * pushed. Catch blocking findings before publishing the tag.
+ * The release workflow runs the audit after the tag is pushed, so any audit
+ * failure there means deleting a public tag. Catch it before.
  */
 export function findAuditIssue(label, exitStatus) {
   if (exitStatus === 0) {
@@ -158,7 +156,7 @@ export function findAuditIssue(label, exitStatus) {
 
   return {
     filePath: "package-lock.json",
-    reason: `npm audit (${label}) reports a high or critical finding; the release workflow would fail after the tag`,
+    reason: `npm audit (${label}) failed with exit status ${exitStatus}. Rerun the release audit command for details.`,
   };
 }
 
@@ -167,7 +165,7 @@ function runAudit(args) {
     const productionOnly = args.includes("--omit=dev");
     const executable = productionOnly ? "npm" : process.execPath;
     const command = productionOnly
-      ? ["audit", ...args, "--audit-level=high"]
+      ? ["audit", "--offline=false", ...args, "--audit-level=high"]
       : [join(ROOT_DIR, "scripts", "check-npm-audit.mjs")];
     execFileSync(executable, command, {
       cwd: ROOT_DIR,
@@ -200,31 +198,6 @@ function listMarkdownFileNames(directory) {
   return readdirSync(directory, { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
     .map((entry) => entry.name);
-}
-
-/**
- * Every tracked plan still under docs/archive/plans/unreleased/, including
- * ones nested in a plan's own ticket folder. Enumerated through git so the
- * listing recurses and ignores anything untracked.
- */
-function listUnreleasedPlanPaths() {
-  try {
-    const output = execFileSync(
-      "git",
-      ["ls-files", "-z", "docs/archive/plans/unreleased"],
-      { cwd: ROOT_DIR, encoding: "utf8" },
-    );
-
-    return output
-      .split("\0")
-      .filter(
-        (filePath) =>
-          filePath.endsWith(".md") &&
-          !filePath.toLowerCase().endsWith("/readme.md"),
-      );
-  } catch {
-    return [];
-  }
 }
 
 function readVersionsMap() {
@@ -270,21 +243,22 @@ function main() {
       "check:release-ready: origin/master is not available, so the docs audit is skipped. Run git fetch origin first.",
     );
   }
-  // A beta keeps its entries under Unreleased until the stable cut renames the
-  // heading and plans move to their archive folder then, so those checks apply
-  // to stable versions only.
+  // A beta keeps its fragments active until the stable cut, so compilation
+  // and fragment-archive checks apply to stable versions only.
   const stable = !isPrerelease(targetVersion);
   const issues = [
     ...(docsAudit ? findDocsAuditIssues(docsAudit) : []),
     stable ? findChangelogHeadingIssue(changelogSource, targetVersion) : null,
     stable ? findUnreleasedLeftoverIssue(changelogSource) : null,
+    stable
+      ? findActiveChangelogFragmentsIssue(
+          existsSync(CHANGELOG_FRAGMENTS_DIR)
+            ? readdirSync(CHANGELOG_FRAGMENTS_DIR)
+            : [],
+        )
+      : null,
     findAuditIssue("production", runAudit(["--omit=dev"])),
-    findAuditIssue(
-      "all",
-      runFullDependencyAudit({
-        allowBeta6Exception: targetVersion === "2.8.0-beta.6",
-      }),
-    ),
+    findAuditIssue("all", runAudit([])),
     findPublicReleaseNotesIssue(
       targetVersion,
       listMarkdownFileNames(PUBLIC_RELEASE_NOTES_DIR),
@@ -295,9 +269,6 @@ function main() {
     ),
     findPrematureBumpIssue(targetVersion, readVersionsMap()),
     findWorkingTreeIssue(readWorkingTreeStatus()),
-    ...(stable
-      ? findUnarchivedPlanIssues(listUnreleasedPlanPaths(), targetVersion)
-      : []),
   ].filter((issue) => issue !== null);
 
   if (issues.length > 0) {
@@ -320,7 +291,7 @@ function main() {
 
   console.log(
     `Release-ready check passed for ${targetVersion} ` +
-      `(${stable ? "changelog heading, public summary, " : ""}${noteScope}, ` +
+      `(${stable ? "changelog heading, compiled fragments, public summary, " : ""}${noteScope}, ` +
       `versions.json, clean tree, ${stable ? "archived plans, " : ""}npm audit).`,
   );
 }

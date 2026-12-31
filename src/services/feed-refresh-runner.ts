@@ -6,9 +6,13 @@ import type { FeedRefreshScheduler } from "./feed-refresh-scheduler";
 import {
   FEED_REQUEST_TIMEOUT_MS,
   FEED_SOFT_TIMEOUT_MS,
+  feedRefreshTimeoutMessage,
   MAX_CONCURRENT_FETCHES,
-  TIMED_OUT_MESSAGE,
 } from "./feed-timeout";
+import {
+  DEFAULT_FEED_REFRESH_TIMEOUT_SECONDS,
+  normalizeFeedRefreshTimeoutSeconds,
+} from "../utils/refresh-timeout";
 import { globalFetchSemaphore } from "./feed-parser/fetch-semaphore";
 import type { PreviewImageCache } from "./preview-image-cache";
 import {
@@ -125,6 +129,7 @@ export class FeedRefreshRunner {
     intent: FeedRefreshIntent = selectedFeeds ? "targeted" : "global",
   ) {
     this.beginRefreshAttempt();
+    const globalTimeoutMs = this.getGlobalRefreshTimeoutMs();
     try {
       const candidateFeeds = selectedFeeds || this.settings.feeds;
       if (candidateFeeds.length === 0) {
@@ -170,11 +175,23 @@ export class FeedRefreshRunner {
           feedNoticeText,
           false,
           intent === "due",
+          this.getFeedRefreshTimeoutMs(singleFeed, globalTimeoutMs),
         );
         return;
       }
 
-      await this.refreshFeedBatch(feedsToRefresh, feedNoticeText, intent);
+      const timeoutByUrl = new Map(
+        feedsToRefresh.map((feed) => [
+          feed.url,
+          this.getFeedRefreshTimeoutMs(feed, globalTimeoutMs),
+        ]),
+      );
+      await this.refreshFeedBatch(
+        feedsToRefresh,
+        feedNoticeText,
+        intent,
+        timeoutByUrl,
+      );
     } catch (error) {
       console.error(`[RSS dashboard] Error refreshing feeds:`, error);
       new Notice(
@@ -219,7 +236,13 @@ export class FeedRefreshRunner {
       }
 
       new Notice(`Refreshing ${feed.title}...`);
-      await this.refreshSingleFeed(feed, feed.title, false);
+      await this.refreshSingleFeed(
+        feed,
+        feed.title,
+        false,
+        false,
+        this.getFeedRefreshTimeoutMs(feed, this.getGlobalRefreshTimeoutMs()),
+      );
     } catch (error) {
       console.error(`[RSS dashboard] Error refreshing feeds:`, error);
       new Notice(
@@ -304,7 +327,13 @@ export class FeedRefreshRunner {
         this.options.clearFeedShardHealth(feed);
       }
       this.previewImageCache.warmFeed(updatedFeed);
-      return { newArticles, failed: Boolean(updatedFeed.lastFetchError) };
+      const timedOut =
+        updatedFeed.lastFetchError?.startsWith("Timed out") ?? false;
+      return {
+        newArticles,
+        failed: Boolean(updatedFeed.lastFetchError),
+        timedOut,
+      };
     }
 
     const failedOutcome: FeedRefreshOutcome = { newArticles: 0, failed: true };
@@ -333,6 +362,7 @@ export class FeedRefreshRunner {
     feedNoticeText: string,
     isExplicitGlobalRefresh: boolean,
     quiet = false,
+    timeoutMs = FEED_REQUEST_TIMEOUT_MS,
   ): Promise<void> {
     const operation = this.feedOperationTracker.trackOperation();
     const cancelSignal = operation.signal;
@@ -351,6 +381,7 @@ export class FeedRefreshRunner {
         const guidsBeforeFetch = this.snapshotGuids(feed);
         const updatedFeed = await this.refreshFeedWithTimeout(feed, {
           signal: cancelSignal,
+          timeoutMs,
         });
         tally.recordFeed(
           this.finalizeRefreshAttempt(
@@ -399,6 +430,7 @@ export class FeedRefreshRunner {
     feedsToRefresh: Feed[],
     feedNoticeText: string,
     intent: FeedRefreshIntent,
+    timeoutByUrl: ReadonlyMap<string, number>,
   ): Promise<void> {
     if (this.feedOperationTracker.isDisposed) return;
     if (this.feedOperationTracker.isRunning) {
@@ -477,6 +509,7 @@ export class FeedRefreshRunner {
           tally,
           refreshView,
           cancelSignal,
+          timeoutByUrl.get(currentFeed.url) ?? FEED_REQUEST_TIMEOUT_MS,
         ).finally(() => {
           globalFetchSemaphore.release();
         });
@@ -561,6 +594,7 @@ export class FeedRefreshRunner {
     tally: RefreshRunTally,
     refreshView: () => Promise<void>,
     signal?: AbortSignal,
+    timeoutMs = FEED_REQUEST_TIMEOUT_MS,
   ): Promise<void> {
     this.feedOperationTracker.setFeedStatus(currentFeed.url, {
       status: "processing",
@@ -572,6 +606,7 @@ export class FeedRefreshRunner {
       const guidsBeforeFetch = this.snapshotGuids(currentFeed);
       const updatedFeed = await this.refreshFeedWithTimeout(currentFeed, {
         signal,
+        timeoutMs,
       });
       this.feedOperationTracker.recordSettled();
       if (!this.feedOperationTracker.isCancelled) {
@@ -606,10 +641,11 @@ export class FeedRefreshRunner {
 
   private async refreshFeedWithTimeout(
     feed: Feed,
-    options?: { signal?: AbortSignal },
+    options?: { signal?: AbortSignal; timeoutMs?: number },
   ): Promise<Feed> {
+    const timeoutMs = options?.timeoutMs ?? FEED_REQUEST_TIMEOUT_MS;
     const timeout = this.feedOperationTracker.createSoftTimeout(
-      FEED_REQUEST_TIMEOUT_MS,
+      timeoutMs,
       options?.signal,
     );
     try {
@@ -620,7 +656,8 @@ export class FeedRefreshRunner {
         })),
         timeout.promise,
       ]);
-      if (winner === "timeout") throw new Error(TIMED_OUT_MESSAGE);
+      if (winner === "timeout")
+        throw new Error(feedRefreshTimeoutMessage(timeoutMs));
       if (winner === "cancelled") throw new Error("Refresh stopped");
       return winner.value;
     } finally {
@@ -630,13 +667,34 @@ export class FeedRefreshRunner {
 
   private async refreshFeedDirect(
     feed: Feed,
-    options?: { signal?: AbortSignal },
+    options?: { signal?: AbortSignal; timeoutMs?: number },
   ): Promise<Feed> {
     if (typeof this.feedParser.refreshFeed === "function") {
-      return await this.feedParser.refreshFeed(feed, options);
+      const parserOptions =
+        options?.timeoutMs === undefined ||
+        options.timeoutMs === FEED_REQUEST_TIMEOUT_MS
+          ? { signal: options?.signal }
+          : options;
+      return await this.feedParser.refreshFeed(feed, parserOptions);
     }
 
     const updatedFeeds = await this.feedParser.refreshAllFeeds([feed]);
     return updatedFeeds[0] ?? feed;
+  }
+
+  private getGlobalRefreshTimeoutMs(): number {
+    const configured = normalizeFeedRefreshTimeoutSeconds(
+      this.settings.feedRefreshTimeoutSeconds ??
+        DEFAULT_FEED_REFRESH_TIMEOUT_SECONDS,
+    );
+    return (configured ?? DEFAULT_FEED_REFRESH_TIMEOUT_SECONDS) * 1000;
+  }
+
+  private getFeedRefreshTimeoutMs(feed: Feed, globalTimeoutMs: number): number {
+    if (feed.refreshTimeoutSeconds === undefined) return globalTimeoutMs;
+    const configured = normalizeFeedRefreshTimeoutSeconds(
+      feed.refreshTimeoutSeconds,
+    );
+    return configured === undefined ? globalTimeoutMs : configured * 1000;
   }
 }

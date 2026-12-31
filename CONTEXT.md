@@ -1,3 +1,12 @@
+---
+id: vocabulary
+type: architecture-design
+status: active
+title: Domain vocabulary — the plugin's user-facing terms
+parent: goals
+tags: [domain, vocabulary]
+---
+
 # RSS Dashboard
 
 The vocabulary used for user-facing RSS Dashboard behavior, including its podcast player.
@@ -31,6 +40,42 @@ _Avoid_: Current article, selected row
 **Audio URL**:
 The publisher-provided URL for an article's audio media. In templates, `{{audioUrl}}` expands to this URL when available and is empty when unavailable; it identifies the source address, not a downloaded local copy.
 _Avoid_: Downloaded audio, local audio file
+
+**Downloaded audio**:
+The episode's audio bytes stored in the [[Podcast audio folder]] of this vault, played through the host's resource URL for that file. New files use a recognized audio suffix from the URL or the enclosure's MIME type; playback also checks the exact path used by older downloads. The audio is gone when its current or legacy path is deleted, moved out of the folder, renamed, or removed by sync. See [ADR 0051](docs/adr/0051-mime-aware-podcast-download-paths.md).
+_Avoid_: Local audio file, cached audio, offline copy
+
+**Podcast audio folder**:
+The vault folder, set in Media settings, that downloaded episodes are written into and the only folder the [[Downloaded podcasts list]] looks in. Changing it affects future downloads only; audio already downloaded stays where it is.
+_Avoid_: Download folder, podcast folder (unqualified), Saved podcasts (the last segment of the default path)
+
+**Playback source**:
+Which of the two audio addresses the podcast player's audio element currently holds: its [[Audio URL]] (`Stream`) or its [[Downloaded audio]] (`Local`). It is read from the element, not inferred from whether a file exists.
+_Avoid_: Download status, offline mode
+
+**Feed directory**:
+A folder inside the [[Podcast audio folder]] named after the feed's title at the moment an episode was downloaded. It is the [[Downloaded podcasts list]]'s grouping axis and may no longer match the feed's current title.
+_Avoid_: Podcast folder, show folder, feed name
+
+**Downloaded podcasts list**:
+The Media settings list of the audio files found on this device beneath the [[Podcast audio folder]], grouped by [[Feed directory]], under its own _Downloaded podcasts_ heading. It includes a legacy non-audio-suffix path when a known episode derives that exact old path or the device has a download-time record for the existing file. Five rows show per show with one control to reveal the rest; each row shows the day and title, its [[Retention countdown]] when the rule can age it, a Keep action that becomes Kept, and a Delete that becomes Undo, and a checkbox on the row and on the show feeds one bulk delete. It shows the files on disk: no relink, no rescan, and it can only be deleted from, never edited. See [ADR 0051](docs/adr/0051-mime-aware-podcast-download-paths.md).
+_Avoid_: Download manager, offline library, downloaded table, playlist
+
+**Download time**:
+When this device finished writing a file's audio into the [[Podcast audio folder]], recorded per file for the [[Podcast download retention]] rule. It is not a record of what the [[Downloaded podcasts list]] shows: a file without one is still listed, and only a file with one may ever be aged automatically.
+_Avoid_: Download date, cached at, file date, modified time
+
+**Podcast download retention**:
+The opt-in rule, set in Podcast downloads, that queues a downloaded episode for the trash once this device has held it for the configured number of days — 1 to 365, default 30, with the rule off by default and off the only way to disable it. It reads only the [[Download time]] and respects a [[Kept download]], so audio this device did not download is never aged. It queues through the same pending-delete set manual deletion uses, so a file it expires can still be undone until Obsidian closes.
+_Avoid_: Auto-delete (unqualified), cleanup policy, podcast expiry setting, TTL
+
+**Retention countdown**:
+The muted suffix a [[Downloaded podcasts list]] row shows beside its title while [[Podcast download retention]] is on: `3 days left` counted in whole days, `today` inside the final 24 hours, and `expired` once past due. A row with no [[Download time]] and a [[Kept download]] show none.
+_Avoid_: Expiry date, time remaining, age
+
+**Kept download**:
+A downloaded episode the listener marked Keep in the [[Downloaded podcasts list]], recorded on this device beside its [[Download time]]. It exempts the file from [[Podcast download retention]] only: the episode stays listed and counted, and Delete or Delete selected still removes it.
+_Avoid_: Favourite, protected, locked, pinned, excluded
 
 **Episode list**:
 A bounded, ordered set of episode rows from one feed. It is read-only and does not imply a saved or customizable playlist.
@@ -67,6 +112,18 @@ _Avoid_: Skipping, episode navigation
 **Incremental loading**:
 Adding the next bounded batch of episode rows to the rendered list. It preserves responsive performance for feeds with thousands of locally stored episodes.
 _Avoid_: Full-list rendering, unbounded scrolling
+
+## Video subscriptions
+
+**YouTube channel feed**:
+An RSS Dashboard subscription to one public YouTube channel's uploads; each item represents a video published by that channel.
+_Avoid_: YouTube playlist feed
+
+## Feed refresh
+
+**Feed refresh timeout**:
+The deadline for refreshing one feed, measured from the start of its refresh attempt and covering its initial fetch and fallback requests. A feed inherits the global timeout unless it has a per-feed override; zero means no Dashboard-imposed deadline, and this setting applies to later refreshes rather than the initial import fetch.
+_Avoid_: Auto-refresh interval, refresh frequency
 
 ## Sidebar feed management
 
@@ -113,12 +170,30 @@ _Avoid_: Fetch error dialog, refresh details modal (when the merged dialog is me
 ## Sidebar search
 
 **Sidebar search**:
-A search over the sidebar's feeds, folders, and individual tags. It does not search article titles or article body text. The hamburger menu has a separate article-title search.
+A search over the sidebar's feeds, folders, and individual tags. It does not search article titles or article body text. The hamburger menu has a separate [[Dashboard article search]].
 _Avoid_: Global search, full-text search
 
 **Sidebar search qualifier**:
-An optional `feed:`, `folder:`, or `tag:` prefix that narrows sidebar search to that category. For Dashboard tags, `tag:Saved` and `tag:#Saved` refer to the same tag; matching tags also reveal feeds carrying them.
+An optional `feed:`, `folder:`, or `tag:` prefix that narrows sidebar search to that category. For Dashboard tags, `tag:Saved` and `tag:#Saved` refer to the same tag; matching tags also reveal feeds carrying them. A [[Regex search expression]] can be used as the qualifier's value.
 _Avoid_: Required search prefix, tag operator (when describing the general Dashboard qualifier)
+
+**Regex search expression**:
+A slash-delimited, JavaScript-flavored pattern used by [[Dashboard article search]] or [[Sidebar search]], optionally followed by supported flags such as `i` for case-insensitive matching. In sidebar search, a [[Sidebar search qualifier]] can restrict the values it matches.
+_Avoid_: Regex mode (there is no separate mode toggle), regular-expression dialect (when naming this feature)
+
+## Dashboard article search
+
+**Dashboard article search**:
+A plain or [[Regex search expression]] over article titles in the current dashboard scope, either the current page or all eligible articles in the current view. It applies only when submitted; clearing the query to empty removes the search immediately.
+_Avoid_: Sidebar search, global search
+
+**Search draft**:
+The query and scope currently being edited for [[Dashboard article search]]. Changing a nonempty draft does not change visible results until it is submitted.
+_Avoid_: Applied article search, search results
+
+**Applied article search**:
+The submitted title query and scope currently filtering the dashboard's article results. It remains in effect while a new nonempty [[Search draft]] is edited, and is replaced on submission or cleared when the query becomes empty or the navigation context changes.
+_Avoid_: Search draft, live query
 
 ## Reader view
 
@@ -135,15 +210,18 @@ The article content extracted from the linked page, offered as another reading v
 _Avoid_: Full content, full article (when naming the reading version), complete version
 
 **Reader view location**:
-The setting that chooses where clicked articles and media open: [[Reader view (main)]], [[Reader view (right sidebar)]], [[Reader view (left sidebar)]], [[Reader view (inline)]], or [[External browser destination]]. The separate [[Saved article open location]] setting offers the same four in-app locations without the external browser destination.
+The setting that chooses where clicked articles and media open: [[Reader view (main split)]], [[Reader view (main tab)]], [[Reader view (right sidebar)]], [[Reader view (left sidebar)]], [[Reader view (inline)]], or [[External browser destination]]. The separate [[Saved article open location]] setting offers the same in-app locations except the main tab and external browser destination.
 _Avoid_: Reader view (unqualified when a location matters), article location
 
-**Reader view (main)**:
-A dedicated Reader view opened in Obsidian's main view area. This corresponds to the "Main view (split)" option in Reader view location settings.
+**Reader view (main split)**:
+A dedicated Reader view opened in a split in Obsidian's main view area. This is the default "Main view (split)" option in Reader view location settings.
 _Avoid_: Main Reader (when the setting label matters)
 
+**Reader view (main tab)**:
+A dedicated Reader view opened as a tab in Obsidian's main view area. This corresponds to the "Main view (tab)" option in Reader view location settings.
+
 **Last closed Main Reader article**:
-The most recently closed article from a [[Reader view (main)]], remembered for the current plugin session so a dashboard swipe-left can reopen it in a new Reader tab. Closing another Main Reader replaces it; the close route does not matter.
+The most recently closed article from a [[Reader view (main split)]], remembered for the current plugin session so a dashboard swipe-left can reopen it in a new Reader tab. Closing another Main Reader replaces it; the close route does not matter.
 _Avoid_: Last Reader (ambiguous about location and whether the view or article is remembered)
 
 **Reader view (right sidebar)**:
@@ -163,7 +241,7 @@ The current location within the article body shown by a [[Reader view]], distinc
 _Avoid_: Scroll position (when referring to the article rather than the dashboard list)
 
 **Saved article open location**:
-The setting that chooses where a saved article opens: [[Reader view (main)]], [[Reader view (right sidebar)]], [[Reader view (left sidebar)]], or [[Reader view (inline)]]. It does not offer the external browser destination.
+The setting that chooses where a saved article opens: [[Reader view (main split)]], [[Reader view (right sidebar)]], [[Reader view (left sidebar)]], or [[Reader view (inline)]]. It does not offer the external browser destination.
 _Avoid_: Reader view location (when referring to this separate setting)
 
 **External browser destination**:
@@ -232,6 +310,10 @@ _Avoid_: Save full content (the retired toggle), full content
 A one-time save where the user chooses the folder, template, and filename pattern in the save dialog. It may also change the feed's template assignment. Offered on every Save button beside [[Default save]]; the keyboard save action is always a Default save.
 _Avoid_: Advanced save, save as
 
+**Save a copy**:
+A Custom save of an already-saved article that writes a new note beside the associated one instead of rewriting it: the article keeps its association with the original note, and the copy records no saved state, no association change and no feed-template assignment. Its confirm button reads "Save copy", and only an article that is already saved is offered it. A first save is a [[Custom save]], never a copy. The save surface carries that intent — the dialog never infers it from the article, and the saver never decides it — because a plain save of a saved article deliberately updates the associated note ([ADR 0018](docs/adr/0018-generate-safe-article-filenames-from-template-patterns.md)). See [#1948](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1948).
+_Avoid_: Save as, duplicate, copy save
+
 **Save version**:
 Which version of an article a save writes, and so what the saved note holds. The [[Default save version]] setting decides it, optionally overridden by the [[Saved template]] applied to the article. A note records the version it holds through the `{{contentSource}}` row, which names the version written rather than the version requested: a Fetched content save that fell back to the feed item's own text records [[RSS content]]. The row is written only when the template that saved the note holds `{{contentSource}}`, so a [[Default article template]] saved before the row existed records it once the user adds the variable or resets the template. See [ADR 0029](docs/adr/0029-record-the-version-a-save-wrote-in-the-note.md).
 _Avoid_: Full content (the retired toggle), summary mode
@@ -261,6 +343,10 @@ A one-save replacement for the selected saved template's filename pattern. It ch
 **Saved note**:
 A vault note associated with a feed article through the article's save action.
 _Avoid_: Saved article (when referring to the note rather than the feed article), article backup
+
+**Long-form date**:
+The human-readable date with a month name used by saved-note templates for the article date, first-seen timestamp, or save date. It follows the runtime's default locale independently of Obsidian's configured interface language.
+_Avoid_: Date format (which also includes numeric, ISO, and custom-format values)
 
 **Saved-note association**:
 The recorded relationship between a feed article and its current saved note. An observed rename or move preserves that relationship; opening a saved note does not establish a different association by matching its filename.
@@ -382,6 +468,10 @@ _Avoid_: Preview image (the documentation's older name), hero image (the Reader 
 **Feed cover image**:
 The image the feed's own markup supplies for an item, resolved with the parser's precedence: the blurb scan first, then `itunes.image`, then `image`, then an image `enclosure`. It is what a [[Cover image]] holds unless a page image replaced it — by a [[Cover image fetch]] or the automatic card fill — and what a [[Cover image restore]] puts back, from the fields the item already stores, with no request. Set while the item carries no `coverImageFromPage` marker.
 _Avoid_: Feed image, original image, RSS image
+
+**URL-inferred enclosure image**:
+An enclosure used as an article-preview image because its media type is absent or empty and its URL identifies a supported image format. It is a preview fallback, not a stored [[Feed cover image]].
+_Avoid_: Untyped feed cover image
 
 **Feed hero**:
 The hero of the [[RSS content]] version: the item's [[Feed cover image]]. While the [[Cover image]] came from the feed it is that value; once a page image replaced the cover ([[Cover image provenance]]), it is recomputed from the item's stored fields the way a [[Cover image restore]] does, never read from `coverImage`. A [[Page image]] or [[Page cover image]] is never a candidate, so fetching a page image cannot displace the feed's picture in the feed's own version. When the feed supplies no image, the first non-formula image in the feed body still fills the slot. See [ADR 0033](docs/adr/0033-use-the-pages-own-image-as-the-fetched-heros-source.md).
@@ -586,7 +676,11 @@ _Avoid_: Backup cleanup, orphan file
 
 **Proxy check**:
 The on-demand diagnostic in **Settings → RSS Dashboard → General → Proxy** that asks each proxy to fetch one fixed neutral page (`https://example.com/`) and reports that proxy's response time. It answers "which proxy is slow, and does this one still work at all?" for the full-article fetch; feed refresh keeps its own hardcoded proxy list, so a green board says nothing about it. A result is **fast** under 2 s, **slow** up to the shared 5 s deadline, **timed out** past it, or **failed** with the reason, and the fastest is marked. Results last for the session only — the next run replaces them and a reload drops them — and nothing is scored, reordered, or persisted. No request is sent until a button is pressed.
-_Avoid_: Ping (the check times a complete response body, not time to first byte), proxy health, proxy benchmark
+_Avoid_: Ping (the check times a complete response body, not time to first byte), proxy benchmark
+
+**Proxy health**:
+What the full-article fetch has learned, in memory for the session, about how each `auto` proxy is doing, taken only from the fetches the user already makes. Proxies that have been working are tried first. A proxy that fails at the network level three times in a row is **benched**: skipped for 5 minutes, doubling up to an hour, then given one trial request. A site's own refusal (403, bot challenge, paywall) never counts against a proxy, and when every proxy is benched they are all tried anyway. It is separate from the **Proxy check**, which is the on-demand diagnostic; neither sends requests the fetch would not have made, and neither is persisted. See ADR 0038.
+_Avoid_: Proxy score, proxy ping
 
 ## Version support
 

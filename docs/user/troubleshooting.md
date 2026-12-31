@@ -91,6 +91,24 @@ showing the wrong one is worse than showing none.
 4. Try a different podcast to confirm it's not a single-feed issue
 5. Clear your browser cache if audio playback is stuck
 
+### Downloaded audio is not in the note
+
+**Problem:** You downloaded an episode but its audio is not in the note you are writing.
+
+**Solutions:**
+
+1. Download the episode first — **Save content → Download podcast** in the Reader, or
+   the download control on its episode row. Audio is never written into a note for you.
+2. Find the file in your podcast audio folder, `RSS Dashboard/Saved podcasts/<show>/`
+   unless you changed it in **Settings → Media → Podcast audio folder**.
+3. Open the note and drag the file into it from the file explorer. Obsidian writes a
+   native audio embed you can play in place.
+
+Deleting the note leaves the audio file alone, and deleting the audio leaves the embed
+in your note; remove either one on its own. Audio is stored on the device that
+downloaded it and may not sync, so an embed added on one device can find no file on
+another.
+
 ### Media playback is slow
 
 **Problem:** Videos or podcasts buffer or play slowly.

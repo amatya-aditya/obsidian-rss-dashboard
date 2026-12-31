@@ -152,6 +152,8 @@ export interface SavedTemplateEditorResult {
   makeGlobalDefault: boolean;
   /** The version this template's saves write; absent follows the Default save version setting. */
   saveVersion?: SaveVersion;
+  /** Include article-associated references and credits in fetched saves. */
+  includeArticleReferencesAndCredits?: boolean;
 }
 
 /**
@@ -186,6 +188,45 @@ function createSaveVersionField(
     text: "Applies to every save that uses this template, including the global default template.",
   });
   return select;
+}
+
+function createTemplateOptionToggle(
+  options: HTMLElement,
+  id: string,
+  name: string,
+  description: string,
+  checked: boolean,
+): () => boolean {
+  let value = checked;
+  const helpId = `${id}-help`;
+  const setting = new Setting(options)
+    .setName(name)
+    .setDesc(description)
+    .setClass("rss-template-option-setting");
+  setting.nameEl.id = `${id}-name`;
+  setting.descEl.id = helpId;
+  setting.addToggle((toggle) => {
+    toggle.setValue(checked).onChange((nextValue) => {
+      value = nextValue;
+    });
+    toggle.toggleEl.id = id;
+    toggle.toggleEl.setAttribute("aria-labelledby", `${id}-name`);
+    toggle.toggleEl.setAttribute("aria-describedby", helpId);
+  });
+  return () => value;
+}
+
+function createArticleReferencesField(
+  options: HTMLElement,
+  includeArticleReferencesAndCredits: boolean | undefined,
+): () => boolean {
+  return createTemplateOptionToggle(
+    options,
+    "rss-saved-template-article-references",
+    "Include article references and credits",
+    "Add article attribution and reference details after the template body.",
+    includeArticleReferencesAndCredits ?? false,
+  );
 }
 
 export class SavedTemplateEditorModal extends AccessibleModal {
@@ -295,20 +336,18 @@ export class SavedTemplateEditorModal extends AccessibleModal {
       this.defaultSaveVersion,
     );
 
-    const defaultLabel = form.createEl("label", {
-      cls: "rss-template-global-default",
-      attr: { for: "rss-saved-template-global-default" },
-      text: "Make global default",
-    });
-    const defaultCheckbox = form.createEl("input", {
-      attr: { id: "rss-saved-template-global-default", type: "checkbox" },
-    });
-    defaultCheckbox.checked = this.initial.makeGlobalDefault;
-    defaultLabel.insertAdjacentElement("afterbegin", defaultCheckbox);
-    form.createEl("p", {
-      cls: "setting-item-description",
-      text: "A feed-assigned template takes precedence over the global default. The standalone template is used when no saved default is selected.",
-    });
+    const templateOptions = form.createDiv({ cls: "rss-template-options" });
+    const referencesEnabled = createArticleReferencesField(
+      templateOptions,
+      this.initial.includeArticleReferencesAndCredits,
+    );
+    const globalDefaultEnabled = createTemplateOptionToggle(
+      templateOptions,
+      "rss-saved-template-global-default",
+      "Make global default",
+      "Used when no feed-specific template is assigned.",
+      this.initial.makeGlobalDefault,
+    );
 
     new Setting(contentEl)
       .addButton((button) => {
@@ -339,10 +378,11 @@ export class SavedTemplateEditorModal extends AccessibleModal {
             template: bodyInput.value,
             defaultFolder: folderInput.value.trim(),
             filenamePattern: filenameInput.value.trim(),
-            makeGlobalDefault: defaultCheckbox.checked,
+            makeGlobalDefault: globalDefaultEnabled(),
             saveVersion: isSaveVersion(versionSelect.value)
               ? versionSelect.value
               : undefined,
+            includeArticleReferencesAndCredits: referencesEnabled(),
           };
           this.close();
         });
@@ -574,68 +614,6 @@ export class ConfirmDeleteModal extends ConfirmActionModal {
       title: "Delete highlight word?",
       message: `Are you sure you want to delete "${targetLabel}"?`,
       confirmLabel: "Delete",
-    });
-  }
-}
-
-// ── FactoryResetConfirmModal ────────────────────────────────────────────────
-
-export class FactoryResetConfirmModal extends AccessibleModal {
-  private confirmed = false;
-  private resolvePromise: ((value: boolean) => void) | null = null;
-
-  constructor(app: App) {
-    super(app);
-  }
-
-  onOpen() {
-    const { contentEl } = this;
-    contentEl.empty();
-
-    this.modalEl.addClass("rss-dashboard-modal");
-    this.modalEl.addClass("rss-dashboard-modal-container");
-
-    contentEl.createEl("h2", { text: "Factory reset?" });
-    contentEl.createEl("p", {
-      text: "This restores all plugin settings to their default values and clears your feeds, folders, tags, and plugin-managed local state.",
-    });
-    contentEl.createEl("p", {
-      text: "Existing backup files and saved article markdown files in your vault will not be deleted.",
-    });
-
-    const buttonsSetting = new Setting(contentEl);
-    buttonsSetting.controlEl.addClass("rss-dashboard-modal-buttons");
-    buttonsSetting
-      .addButton((btn) =>
-        btn
-          .setButtonText("Cancel")
-          .setClass("rss-confirm-modal-cancel")
-          .onClick(() => {
-            this.confirmed = false;
-            this.close();
-          }),
-      )
-      .addButton((btn) => {
-        btn
-          .setButtonText("Factory reset")
-          .setClass("rss-dashboard-danger-button");
-        settingsUiCompatibility.markDestructive(btn);
-        btn.onClick(() => {
-          this.confirmed = true;
-          this.close();
-        });
-      });
-  }
-
-  onClose() {
-    const { contentEl } = this;
-    contentEl.empty();
-    this.resolvePromise?.(this.confirmed);
-  }
-
-  waitForClose(): Promise<boolean> {
-    return new Promise((resolve) => {
-      this.resolvePromise = resolve;
     });
   }
 }

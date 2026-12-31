@@ -17,7 +17,7 @@ import { describe, expect, it } from "vitest";
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const stylesDir = path.resolve(testDir, "../../../src/styles");
 
-const BASE_HOVER_SELECTOR = ".episode-list-row:hover";
+const BASE_HOVER_SELECTOR = ".episode-list-row-container:hover";
 
 interface StyleDecl {
   file: string;
@@ -118,8 +118,8 @@ describe("Podcast episode list hover stylesheet", () => {
     const isThemed = (selector: string) =>
       selector.includes("[data-podcast-theme");
 
-    // The base rule keeps the row's own surface change, and every theme adds
-    // its own hover background on top of it.
+    // The base rule keeps the episode container's surface change, and every
+    // theme adds its own hover background on top of it.
     const baseHoverBackground = hoverDecls().find(
       (decl) => !isThemed(decl.selector) && decl.prop === "background",
     );

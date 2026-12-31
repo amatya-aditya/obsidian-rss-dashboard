@@ -139,6 +139,95 @@ describe("article-preview-utils", () => {
         "https://example.com/article-photo.jpg",
       );
     });
+
+    it.each(["jpg", "jpeg", "png", "gif", "webp", "avif"])(
+      "uses an untyped enclosure whose URL path ends in .%s as the final fallback",
+      (extension) => {
+        const url = `https://example.com/article-photo.${extension}`;
+        const article = item({ enclosure: { url, type: "", length: "1" } });
+
+        expect(
+          resolveArticlePreviewImage(article, ["coverImage", "image"]),
+        ).toBe(url);
+      },
+    );
+
+    it("matches untyped enclosure extensions case-insensitively and ignores query strings and fragments", () => {
+      const url = "https://example.com/article-photo.JpEg?size=large#preview";
+      const article = item({ enclosure: { url, type: "", length: "1" } });
+
+      expect(resolveArticlePreviewImage(article, ["coverImage", "image"])).toBe(
+        url,
+      );
+    });
+
+    it("does not infer an image from an explicitly non-image enclosure type", () => {
+      const article = item({
+        enclosure: {
+          url: "https://example.com/article-photo.jpg",
+          type: "application/octet-stream",
+          length: "1",
+        },
+      });
+
+      expect(
+        resolveArticlePreviewImage(article, ["coverImage", "image"]),
+      ).toBeUndefined();
+    });
+
+    it("keeps an explicit image type authoritative over the URL suffix", () => {
+      const url = "https://example.com/image-endpoint";
+      const article = item({
+        enclosure: { url, type: "image/jpeg", length: "1" },
+      });
+
+      expect(resolveArticlePreviewImage(article, ["coverImage", "image"])).toBe(
+        url,
+      );
+    });
+
+    it("keeps the enclosure after stored, content, and summary images", () => {
+      const article = item({
+        image: "https://example.com/stored.jpg",
+        content: '<img src="https://example.com/content.jpg">',
+        summary: '<img src="https://example.com/summary.jpg">',
+        enclosure: {
+          url: "https://example.com/enclosure.png",
+          type: "",
+          length: "1",
+        },
+      });
+
+      expect(resolveArticlePreviewImage(article, ["coverImage", "image"])).toBe(
+        "https://example.com/stored.jpg",
+      );
+      article.image = "";
+      expect(resolveArticlePreviewImage(article, ["coverImage", "image"])).toBe(
+        "https://example.com/content.jpg",
+      );
+      article.content = "";
+      expect(resolveArticlePreviewImage(article, ["coverImage", "image"])).toBe(
+        "https://example.com/summary.jpg",
+      );
+      article.summary = "";
+      expect(resolveArticlePreviewImage(article, ["coverImage", "image"])).toBe(
+        "https://example.com/enclosure.png",
+      );
+    });
+
+    it("keeps rejecting tracking pixels from an untyped enclosure", () => {
+      const article = item({
+        enclosure: {
+          url: "https://example.com/track/image.png",
+          type: "",
+          length: "1",
+        },
+      });
+
+      expect(
+        resolveArticlePreviewImage(article, ["coverImage", "image"]),
+      ).toBeUndefined();
+    });
   });
 
   describe("looksLikeStylesheetText", () => {

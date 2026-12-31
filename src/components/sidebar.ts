@@ -28,6 +28,7 @@ import {
   sameTagColor,
 } from "../utils/tag-colors";
 import { AddTagModal } from "../modals/add-tag-modal";
+import { confirmTagDeletion } from "../modals/tag-deletion-confirmation";
 import { showEditTagModal } from "../utils/tag-utils";
 import { deleteTagFromSettings } from "../utils/tag-settings";
 import { windowInstanceOf } from "../utils/platform-utils";
@@ -39,8 +40,17 @@ import { markMenuItemDestructive } from "../utils/destructive-menu-item";
 import { isDomNode } from "../utils/dom-node";
 import {
   SidebarSearchService,
+  type SidebarSearchMatches,
   type SidebarSearchQuery,
 } from "../services/sidebar-search-service";
+import type {
+  SearchExplanationRequest,
+  SearchExplanationTarget,
+} from "../services/search-explanation-service";
+import {
+  ArticleRegexSearchWorkerRunner,
+  type SearchWorkerFactory,
+} from "../utils/article-regex-search-worker";
 import { FolderNameModal } from "../modals/folder-name-modal";
 import type RssDashboardPlugin from "../../main";
 import { applyFeedSortOrder } from "../utils/sidebar-sort-utils";
@@ -159,6 +169,7 @@ export interface SidebarCallbacks {
   // The sidebar moved its selection: clear it, and nothing else.
   onSelectionCleared?: () => void;
   onRangeSelect?: (clickedKey: string, visibleKeys: string[]) => void;
+  onExplainSearch?: (request: SearchExplanationRequest) => void;
 }
 
 type SidebarFocusTarget =
@@ -218,6 +229,9 @@ export class Sidebar {
   private isSearchExpanded = false;
   private searchQuery = "";
   private searchTimeout: number | null = null;
+  private regexSearchWorker: ArticleRegexSearchWorkerRunner | null = null;
+  private regexSearchVersion = 0;
+  private readonly searchWorkerFactory?: SearchWorkerFactory;
   private isTagsExpanded = false;
   private hasTagSearchResults = false;
   private isAddTagExpanded = false;
@@ -439,6 +453,7 @@ export class Sidebar {
     settings: RssDashboardSettings,
     options: SidebarOptions,
     callbacks: SidebarCallbacks,
+    searchWorkerFactory?: SearchWorkerFactory,
   ) {
     this.app = app;
     this.container = container;
@@ -446,6 +461,7 @@ export class Sidebar {
     this.settings = settings;
     this.options = options;
     this.callbacks = callbacks;
+    this.searchWorkerFactory = searchWorkerFactory;
     this.detachFocusSync = attachSidebarFocusSync(container, {
       onKeyboardFocus: (target) => this.syncKeyboardFocusFromDom(target),
       onFocusLeaveSidebar: () => this.blurSidebarFocus(),
@@ -456,6 +472,7 @@ export class Sidebar {
     this.detachFocusSync?.();
     this.detachFocusSync = null;
     this.clearSearchTimeout();
+    this.cancelRegexSearch();
     this.clearRefreshStatusDetails();
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
@@ -465,6 +482,7 @@ export class Sidebar {
 
   public render(): void {
     this.clearSearchTimeout();
+    this.cancelRegexSearch();
     const scrollPosition = this.container.scrollTop;
 
     // Also preserve folders section scroll if it exists
@@ -3026,12 +3044,9 @@ export class Sidebar {
         .setTitle("Delete tag")
         .setIcon("trash")
         .onClick(() => {
-          this.showConfirmModal(
-            `Are you sure you want to delete the tag "${tag.name}"? This will remove the tag from all articles.`,
-            () => {
-              this.deleteTag(tag);
-            },
-          );
+          void confirmTagDeletion(this.app, tag.name).then((confirmed) => {
+            if (confirmed) this.deleteTag(tag);
+          });
         });
     });
 
@@ -3361,6 +3376,34 @@ export class Sidebar {
     }
   }
 
+  private cancelRegexSearch(): void {
+    this.regexSearchVersion += 1;
+    this.regexSearchWorker?.cancel();
+  }
+
+  private getRegexSearchWorker(): ArticleRegexSearchWorkerRunner | null {
+    if (this.regexSearchWorker) return this.regexSearchWorker;
+    const view = this.container.ownerDocument.defaultView;
+    if (!view) return null;
+    this.regexSearchWorker = new ArticleRegexSearchWorkerRunner(
+      view,
+      undefined,
+      this.searchWorkerFactory,
+    );
+    return this.regexSearchWorker;
+  }
+
+  private setSearchError(message: string | null): void {
+    const error = this.container.querySelector<HTMLElement>(
+      ".rss-dashboard-search-error",
+    );
+    const input = this.getSearchInput();
+    if (!error || !input) return;
+    error.setText(message ?? "");
+    if (message) input.setAttribute("aria-invalid", "true");
+    else input.removeAttribute("aria-invalid");
+  }
+
   private renderSearchDock(parentEl: HTMLElement): void {
     if (!this.isSearchExpanded) return;
 
@@ -3370,16 +3413,42 @@ export class Sidebar {
     const searchContainer = searchDock.createDiv({
       cls: "rss-dashboard-search-container",
     });
+    const hintId = `rss-dashboard-sidebar-search-hint-${Math.random()
+      .toString(36)
+      .slice(2)}`;
+    const errorId = `${hintId}-error`;
     const searchInput = searchContainer.createEl("input", {
       cls: "rss-dashboard-search-input",
       attr: {
         type: "text",
-        placeholder: "Search (feed:, folder:, tag:)",
+        placeholder: "Search sidebar",
         "aria-label": "Search sidebar",
+        "aria-describedby": `${hintId} ${errorId}`,
         autocomplete: "off",
         spellcheck: "false",
         value: this.searchQuery,
       },
+    });
+    const explainButton = searchContainer.createEl("button", {
+      cls: "rss-dashboard-sidebar-search-explain-button",
+      text: "Explain search",
+      attr: { type: "button" },
+    });
+    explainButton.addEventListener("click", () => {
+      this.callbacks.onExplainSearch?.(this.createSearchExplanationRequest());
+    });
+
+    const hint = searchDock.createDiv({
+      cls: "rss-dashboard-search-hint",
+      attr: { id: hintId },
+    });
+    hint.setText(
+      "Search by name or /regular expression/; try feed:news, folder:tech, or tag:/^science$/i.",
+    );
+
+    searchDock.createDiv({
+      cls: "rss-dashboard-search-error",
+      attr: { id: errorId, role: "alert", "aria-live": "assertive" },
     });
 
     searchDock.createDiv({
@@ -3393,6 +3462,8 @@ export class Sidebar {
       onClear: () => {
         this.searchQuery = "";
         this.clearSearchTimeout();
+        this.cancelRegexSearch();
+        this.setSearchError(null);
         this.filterFeedsAndFolders("");
       },
     });
@@ -3414,11 +3485,11 @@ export class Sidebar {
     searchInput.addEventListener("input", (e) => {
       const rawQuery = (e.target as HTMLInputElement)?.value || "";
       this.searchQuery = rawQuery;
-      const query = rawQuery.toLowerCase().trim();
       this.clearSearchTimeout();
+      this.cancelRegexSearch();
       this.searchTimeout = window.setTimeout(() => {
         this.searchTimeout = null;
-        this.filterFeedsAndFolders(query);
+        this.filterFeedsAndFolders(rawQuery);
       }, 150);
     });
 
@@ -3433,6 +3504,56 @@ export class Sidebar {
         }, 100);
       }
     });
+  }
+
+  private createSearchExplanationRequest(): SearchExplanationRequest {
+    const query = SidebarSearchService.parseQuery(this.searchQuery);
+    const values = SidebarSearchService.createSearchValues(
+      query,
+      this.settings.feeds,
+      this.settings.folders ?? [],
+      this.settings.availableTags,
+    );
+    const targets: SearchExplanationTarget[] = values.map((entry) => ({
+      ...entry,
+      plainMatch:
+        query.regex.kind === "plain" &&
+        (entry.group === "tags"
+          ? SidebarSearchService.matchesTag(query, entry.value)
+          : entry.group === "folders"
+            ? SidebarSearchService.matchesFolder(query, entry.value)
+            : SidebarSearchService.matchesFeed(query, entry.value)),
+    }));
+    if (query.regex.kind === "plain") {
+      this.settings.feeds.forEach((feed, index) => {
+        if (query.scope !== "all" && query.scope !== "feeds") return;
+        const titleKey = `feed:${index}:title`;
+        const pathKey = `feed:${index}:path`;
+        const individualMatch = targets.some(
+          (target) =>
+            (target.key === titleKey || target.key === pathKey) &&
+            target.plainMatch,
+        );
+        if (
+          individualMatch ||
+          !SidebarSearchService.matchesFeed(
+            query,
+            feed.title,
+            feed.folder ?? "",
+          )
+        ) {
+          return;
+        }
+        targets.push({
+          key: `feed:${index}:combined`,
+          value: [feed.title, feed.folder].filter(Boolean).join(" — "),
+          group: "feeds",
+          plainMatch: true,
+          regexMatch: false,
+        });
+      });
+    }
+    return { surface: "sidebar", query: this.searchQuery, targets };
   }
 
   private showAddFeedModal(defaultFolder = "Uncategorized"): void {
@@ -4098,18 +4219,6 @@ export class Sidebar {
     await this.plugin.refreshFeeds();
   }
 
-  private collectAncestorFolders(element: HTMLElement): HTMLElement[] {
-    const ancestors: HTMLElement[] = [];
-    let current = element.parentElement;
-    while (current) {
-      if (current.classList.contains("rss-dashboard-feed-folder")) {
-        ancestors.push(current);
-      }
-      current = current.parentElement;
-    }
-    return ancestors;
-  }
-
   private forceExpandFolderForSearch(folderEl: HTMLElement): void {
     const folderHeader = folderEl.querySelector<HTMLElement>(
       ".rss-dashboard-feed-folder-header",
@@ -4195,36 +4304,29 @@ export class Sidebar {
   }
 
   /**
-   * Reveal tag results without changing the user's Tags toggle preference or
-   * rebuilding the search field, which must keep its focus and caret.
+   * Reveal only matching tag rows during filtering, without rebuilding the
+   * search field that must keep its focus and caret. Outside filtering, the
+   * section follows the user's Tags toggle.
    */
-  private filterTagsForSearch(query: SidebarSearchQuery): number {
-    const isTagSearch = query.scope === "tags" && query.term.length > 0;
-    const matchingTags = isTagSearch
-      ? this.settings.availableTags.filter((tag) =>
-          SidebarSearchService.matchesTag(query, tag.name),
-        )
-      : [];
-    this.hasTagSearchResults = matchingTags.length > 0;
-    const showTags = this.isTagsExpanded || this.hasTagSearchResults;
+  private updateTagsForSearch(active: boolean, matchingTags: Tag[]): void {
+    const matchingNames = new Set(matchingTags.map((tag) => tag.name));
+    this.hasTagSearchResults = active && matchingTags.length > 0;
+    const showTags = active ? matchingTags.length > 0 : this.isTagsExpanded;
     const section = this.container.querySelector<HTMLElement>(
       ".rss-dashboard-sidebar-tags-section",
     );
-    const foldersSection = this.container.querySelector<HTMLElement>(
-      ".rss-dashboard-feed-folders-section",
-    );
-    if (showTags && !section && foldersSection) {
-      this.renderTagsSection(foldersSection, true);
-      const newSection = foldersSection.querySelector<HTMLElement>(
-        ".rss-dashboard-sidebar-tags-section",
-      );
-      const allFeeds = foldersSection.querySelector(
-        ".rss-dashboard-all-feeds-button",
-      );
-      if (newSection && allFeeds) allFeeds.after(newSection);
+    if (showTags && !section) {
+      this.insertTagsSection();
     } else if (!showTags) {
       section?.remove();
     }
+
+    this.container
+      .querySelectorAll<HTMLElement>(".rss-dashboard-sidebar-tag-row")
+      .forEach((row) => {
+        const matches = !active || matchingNames.has(row.dataset.tagName ?? "");
+        row.toggleClass("rss-dashboard-search-hidden", !matches);
+      });
 
     const tagsButton = this.iconBtnEls.get("tags");
     tagsButton?.toggleClass("is-active", showTags);
@@ -4241,63 +4343,24 @@ export class Sidebar {
     } else {
       tagsButton?.removeAttribute("aria-description");
     }
-
-    let matches = 0;
-    this.container
-      .querySelectorAll<HTMLElement>(".rss-dashboard-sidebar-tag-row")
-      .forEach((row) => {
-        const matchesTag = SidebarSearchService.matchesTag(
-          query,
-          row.dataset.tagName ?? "",
-        );
-        row.toggleClass(
-          "rss-dashboard-search-hidden",
-          isTagSearch && !matchesTag,
-        );
-        if (matchesTag) matches++;
-      });
-    return matches;
   }
 
-  private announceSearchResults(message: string): void {
-    const status = this.container.querySelector<HTMLElement>(
-      ".rss-dashboard-search-status",
+  private insertTagsSection(): void {
+    const foldersSection = this.container.querySelector<HTMLElement>(
+      ".rss-dashboard-feed-folders-section",
     );
-    if (status) status.setText(message);
-  }
-
-  private announceTagSearchResults(
-    query: SidebarSearchQuery,
-    matchingTags: number,
-    matchingFeeds: number,
-    visibleFeeds: number,
-  ): void {
-    const hiddenFeeds = matchingFeeds - visibleFeeds;
-    const visibility =
-      hiddenFeeds > 0
-        ? ` ${visibleFeeds} shown; ${hiddenFeeds} hidden by sidebar settings.`
-        : "";
-    this.announceSearchResults(
-      `${matchingTags} ${matchingTags === 1 ? "tag" : "tags"} and ${matchingFeeds} ${matchingFeeds === 1 ? "feed" : "feeds"} match ${query.raw}.${visibility}`,
+    if (!foldersSection) return;
+    this.renderTagsSection(foldersSection, true);
+    const section = foldersSection.querySelector<HTMLElement>(
+      ".rss-dashboard-sidebar-tags-section",
     );
+    const allFeeds = foldersSection.querySelector(
+      ".rss-dashboard-all-feeds-button",
+    );
+    if (section && allFeeds) allFeeds.after(section);
   }
 
-  /**
-   * Filter sidebar entities by search query.
-   * Supports scoped queries: feed:, folder:/path:, tag:
-   */
-  private filterFeedsAndFolders(query: string): void {
-    this.applyFeedsAndFoldersFilter(query);
-    // Rows the search hid or revealed change which row can hold the Tab stop.
-    this.syncSidebarTabStop();
-  }
-
-  private applyFeedsAndFoldersFilter(query: string): void {
-    this.resetSidebarSearchPresentation();
-
-    const parsedQuery = SidebarSearchService.parseQuery(query);
-    const matchingTags = this.filterTagsForSearch(parsedQuery);
-
+  private applyFeedAndFolderVisibility(matches: SidebarSearchMatches): void {
     const feedElements = Array.from(
       this.container.querySelectorAll<HTMLElement>(".rss-dashboard-feed"),
     );
@@ -4306,80 +4369,21 @@ export class Sidebar {
         ".rss-dashboard-feed-folder",
       ),
     );
-    const allFeedsButton = this.container.querySelector<HTMLElement>(
-      ".rss-dashboard-all-feeds-button",
-    );
-
-    if (!parsedQuery.term) {
-      allFeedsButton?.removeClass("rss-dashboard-search-hidden");
-      this.announceSearchResults("");
-      return;
-    }
-
-    const tagMatchingFeedUrls = new Set(
-      parsedQuery.scope === "tags"
-        ? this.settings.feeds
-            .filter((feed) =>
-              feed.items.some((item) =>
-                item.tags?.some((tag) =>
-                  SidebarSearchService.matchesTag(parsedQuery, tag.name),
-                ),
-              ),
-            )
-            .map((feed) => feed.url)
-        : [],
-    );
-
-    const folderDirectMatches = new Map<HTMLElement, boolean>();
-    folderElements.forEach((folderEl) => {
-      const header = folderEl.querySelector<HTMLElement>(
-        ".rss-dashboard-feed-folder-header",
-      );
-      const folderPath =
-        folderEl.dataset.folderPath || header?.dataset.folderPath || "";
-      const folderName =
-        header?.dataset.folderName ||
-        header
-          ?.querySelector(".rss-dashboard-feed-folder-name")
-          ?.textContent?.trim() ||
-        "";
-
-      folderDirectMatches.set(
-        folderEl,
-        SidebarSearchService.matchesFolder(parsedQuery, folderName, folderPath),
-      );
-    });
+    const directFolders = new Set(matches.directFolderPaths);
 
     feedElements.forEach((feedEl) => {
-      const feedTitle =
-        feedEl.dataset.feedTitle ||
-        feedEl.querySelector(".rss-dashboard-feed-name")?.textContent?.trim() ||
-        "";
-      const feedFolderPath = feedEl.dataset.feedFolder || "";
-
-      const feedMatch =
-        parsedQuery.scope === "tags"
-          ? tagMatchingFeedUrls.has(feedEl.dataset.feedUrl ?? "")
-          : SidebarSearchService.matchesFeed(
-              parsedQuery,
-              feedTitle,
-              feedFolderPath,
-            );
-
-      const hasMatchedFolderAncestor = this.collectAncestorFolders(feedEl).some(
-        (folderEl) => folderDirectMatches.get(folderEl) === true,
+      feedEl.toggleClass(
+        "rss-dashboard-search-hidden",
+        !matches.matchingFeedUrls.has(feedEl.dataset.feedUrl ?? ""),
       );
-
-      if (feedMatch || hasMatchedFolderAncestor) {
-        feedEl.removeClass("rss-dashboard-search-hidden");
-      } else {
-        feedEl.addClass("rss-dashboard-search-hidden");
-      }
     });
 
     const folderVisible = new Map<HTMLElement, boolean>();
     [...folderElements].reverse().forEach((folderEl) => {
-      const directMatch = folderDirectMatches.get(folderEl) === true;
+      const header = folderEl.querySelector<HTMLElement>(
+        ".rss-dashboard-feed-folder-header",
+      );
+      const directMatch = directFolders.has(header?.dataset.folderPath ?? "");
       const hasVisibleFeeds =
         folderEl.querySelectorAll(
           ".rss-dashboard-feed:not(.rss-dashboard-search-hidden)",
@@ -4400,9 +4404,6 @@ export class Sidebar {
       const shouldShow = directMatch || hasVisibleFeeds || hasVisibleSubfolder;
       folderVisible.set(folderEl, shouldShow);
 
-      const header = folderEl.querySelector<HTMLElement>(
-        ".rss-dashboard-feed-folder-header",
-      );
       if (shouldShow) {
         folderEl.removeClass("rss-dashboard-search-hidden");
         header?.removeClass("rss-dashboard-search-hidden");
@@ -4412,36 +4413,254 @@ export class Sidebar {
         header?.addClass("rss-dashboard-search-hidden");
       }
     });
+  }
 
-    const visibleFeeds = this.container.querySelectorAll(
-      ".rss-dashboard-feed:not(.rss-dashboard-search-hidden)",
+  /** Feeds still standing after filtering, keyed by URL so each counts once. */
+  private getShownFeedUrls(): Set<string> {
+    const urls = new Set<string>();
+    this.container
+      .querySelectorAll<HTMLElement>(
+        ".rss-dashboard-feed:not(.rss-dashboard-search-hidden)",
+      )
+      .forEach((feedEl) => urls.add(feedEl.dataset.feedUrl ?? ""));
+    return urls;
+  }
+
+  private updateAllFeedsButtonVisibility(shownFeeds: number): void {
+    const allFeedsButton = this.container.querySelector<HTMLElement>(
+      ".rss-dashboard-all-feeds-button",
+    );
+    allFeedsButton?.toggleClass(
+      "rss-dashboard-search-hidden",
+      shownFeeds === 0,
+    );
+  }
+
+  private formatSearchSummary(
+    query: SidebarSearchQuery,
+    matchingTags: number,
+    matchingFolders: number,
+    shownFeeds: number,
+    hiddenFeeds: number,
+  ): string {
+    const summary = [
+      `${matchingTags} ${matchingTags === 1 ? "tag" : "tags"}`,
+      `${matchingFolders} ${matchingFolders === 1 ? "folder" : "folders"}`,
+      `${shownFeeds} ${shownFeeds === 1 ? "feed" : "feeds"}`,
+    ].join(", ");
+    if (hiddenFeeds > 0) {
+      return `${summary} shown for "${query.raw}". ${this.formatHiddenFeedsAnnouncement(hiddenFeeds)}`;
+    }
+    return `Found ${summary} for "${query.raw}".`;
+  }
+
+  private formatHiddenFeedsAnnouncement(hiddenFeeds: number): string {
+    const subject =
+      hiddenFeeds === 1 ? "matching feed is" : "matching feeds are";
+    return `${hiddenFeeds} ${subject} hidden by the "Hide empty feeds/no unread articles" sidebar setting.`;
+  }
+
+  private updateSearchFeedback(
+    query: SidebarSearchQuery,
+    matches: SidebarSearchMatches,
+    shownFeedUrls: Set<string>,
+  ): void {
+    const matchingTags = matches.matchingTags.length;
+    const matchingFolders = matches.directFolderPaths.length;
+    const shownFeeds = shownFeedUrls.size;
+    const hiddenFeeds = [...matches.matchingFeedUrls].filter(
+      (url) => !shownFeedUrls.has(url),
     ).length;
-    if (visibleFeeds === 0) {
-      allFeedsButton?.addClass("rss-dashboard-search-hidden");
-    } else {
-      allFeedsButton?.removeClass("rss-dashboard-search-hidden");
+
+    if (
+      matchingTags === 0 &&
+      matchingFolders === 0 &&
+      matches.matchingFeedUrls.size === 0
+    ) {
+      this.renderSearchEmptyState("0 results", "No matches found.");
+      this.announceSearchResults("0 results. No matches found.");
+      return;
     }
 
-    const hasVisibleFolder = Array.from(folderVisible.values()).some(Boolean);
-    const matchingFeeds =
-      parsedQuery.scope === "tags" ? tagMatchingFeedUrls.size : visibleFeeds;
-    if (matchingFeeds === 0 && !hasVisibleFolder && matchingTags === 0) {
-      this.renderSearchEmptyState();
-      this.announceSearchResults("0 results. No matches found.");
-    } else if (parsedQuery.scope === "tags") {
-      this.announceTagSearchResults(
-        parsedQuery,
-        matchingTags,
-        matchingFeeds,
-        visibleFeeds,
-      );
-    } else {
-      this.announceSearchResults("");
+    if (
+      hiddenFeeds > 0 &&
+      matchingTags === 0 &&
+      matchingFolders === 0 &&
+      shownFeeds === 0
+    ) {
+      const explanation = this.formatHiddenFeedsAnnouncement(hiddenFeeds);
+      this.renderSearchEmptyState("0 shown", explanation);
+      this.announceSearchResults(explanation);
+      return;
     }
+
+    this.announceSearchResults(
+      this.formatSearchSummary(
+        query,
+        matchingTags,
+        matchingFolders,
+        shownFeeds,
+        hiddenFeeds,
+      ),
+    );
+  }
+
+  private announceSearchResults(message: string): void {
+    const status = this.container.querySelector<HTMLElement>(
+      ".rss-dashboard-search-status",
+    );
+    if (status) status.setText(message);
+  }
+
+  private getSearchInput(): HTMLInputElement | null {
+    return this.container.querySelector<HTMLInputElement>(
+      ".rss-dashboard-search-input",
+    );
+  }
+
+  private captureFocusedSearchRow(): HTMLElement | null {
+    const active = this.container.ownerDocument.activeElement;
+    if (!windowInstanceOf(active, HTMLElement)) return null;
+    const row = active.closest<HTMLElement>(
+      ".rss-dashboard-feed, .rss-dashboard-feed-folder-header, .rss-dashboard-sidebar-tag-row, .rss-dashboard-all-feeds-button",
+    );
+    return row && this.container.contains(row) ? row : null;
+  }
+
+  private restoreFocusAfterSearch(focusedRow: HTMLElement | null): void {
+    if (!focusedRow) return;
+    // A row removed by the filter, or hidden inside a restored collapsed
+    // folder, no longer exists for the user.
+    const removed =
+      !focusedRow.isConnected ||
+      focusedRow.closest(".rss-dashboard-search-hidden") !== null ||
+      focusedRow.closest(".rss-dashboard-folder-feeds.collapsed") !== null;
+    if (removed) this.getSearchInput()?.focus();
+  }
+
+  /**
+   * Filter sidebar entities by search query.
+   * Supports scoped queries: feed:, folder:/path:, tag:
+   */
+  private filterFeedsAndFolders(query: string): void {
+    const focusedRow = this.captureFocusedSearchRow();
+    this.cancelRegexSearch();
+    const parsedQuery = SidebarSearchService.parseQuery(query);
+
+    if (parsedQuery.regex.kind === "invalid") {
+      this.setSearchError(parsedQuery.regex.message);
+      return;
+    }
+
+    this.setSearchError(null);
+    if (parsedQuery.regex.kind === "regex") {
+      if (!SidebarSearchService.isActive(parsedQuery)) {
+        this.applyFeedsAndFoldersFilter("");
+        this.restoreFocusAfterSearch(focusedRow);
+        this.syncSidebarTabStop();
+        return;
+      }
+      const version = this.regexSearchVersion;
+      void this.applyRegexSearch(parsedQuery, version, focusedRow);
+      return;
+    }
+
+    this.applyFeedsAndFoldersFilter(query);
+    this.restoreFocusAfterSearch(focusedRow);
+    // Rows the search hid or revealed change which row can hold the Tab stop.
+    this.syncSidebarTabStop();
+  }
+
+  private async applyRegexSearch(
+    query: SidebarSearchQuery,
+    version: number,
+    focusedRow: HTMLElement | null,
+  ): Promise<void> {
+    if (query.regex.kind !== "regex") return;
+    const worker = this.getRegexSearchWorker();
+    if (!worker) {
+      this.setSearchError("Regular expression search could not start.");
+      return;
+    }
+
+    const feeds = this.settings.feeds;
+    const folders = this.settings.folders ?? [];
+    const tags = this.settings.availableTags;
+    const entries = SidebarSearchService.createRegexEntries(
+      query,
+      feeds,
+      folders,
+      tags,
+    );
+    const { pattern, flags } = query.regex;
+    const result = await worker.search(entries, pattern, flags);
+    if (version !== this.regexSearchVersion || result.kind === "cancelled") {
+      return;
+    }
+    if (result.kind === "invalid") {
+      this.setSearchError(result.message);
+      return;
+    }
+    if (result.kind === "timeout") {
+      this.setSearchError(
+        "Regular expression search timed out. Refine the pattern and try again.",
+      );
+      return;
+    }
+
+    const matches = SidebarSearchService.summarizeRegex(
+      query,
+      new Set(result.keys),
+      feeds,
+      folders,
+      tags,
+    );
+    this.applyRegexSearchResults(query, matches, focusedRow);
+  }
+
+  private applyRegexSearchResults(
+    query: SidebarSearchQuery,
+    matches: SidebarSearchMatches,
+    focusedRow: HTMLElement | null,
+  ): void {
+    this.setSearchError(null);
+    this.resetSidebarSearchPresentation();
+    this.updateTagsForSearch(true, matches.matchingTags);
+    this.applyFeedAndFolderVisibility(matches);
+    const shownFeedUrls = this.getShownFeedUrls();
+    this.updateAllFeedsButtonVisibility(shownFeedUrls.size);
+    this.updateSearchFeedback(query, matches, shownFeedUrls);
+    this.restoreFocusAfterSearch(focusedRow);
+    this.syncSidebarTabStop();
+  }
+
+  private applyFeedsAndFoldersFilter(query: string): void {
+    this.resetSidebarSearchPresentation();
+
+    const parsedQuery = SidebarSearchService.parseQuery(query);
+    const active = SidebarSearchService.isActive(parsedQuery);
+    const matches = SidebarSearchService.summarize(
+      parsedQuery,
+      this.settings.feeds,
+      this.settings.folders ?? [],
+      this.settings.availableTags,
+    );
+
+    this.updateTagsForSearch(active, matches.matchingTags);
+
+    if (!active) {
+      this.announceSearchResults("");
+      return;
+    }
+
+    this.applyFeedAndFolderVisibility(matches);
+    const shownFeedUrls = this.getShownFeedUrls();
+    this.updateAllFeedsButtonVisibility(shownFeedUrls.size);
+    this.updateSearchFeedback(parsedQuery, matches, shownFeedUrls);
   }
 
   /** Mirrors Obsidian core search's "0 results / No matches found." feedback. */
-  private renderSearchEmptyState(): void {
+  private renderSearchEmptyState(count: string, message: string): void {
     const feedFoldersSection = this.container.querySelector<HTMLElement>(
       ".rss-dashboard-feed-folders-section",
     );
@@ -4453,18 +4672,16 @@ export class Sidebar {
     });
     emptyState.createDiv({
       cls: "rss-dashboard-search-empty-state-count",
-      text: "0 results",
+      text: count,
     });
     emptyState.createDiv({
       cls: "rss-dashboard-search-empty-state-message",
-      text: "No matches found.",
+      text: message,
     });
   }
 
   private applySearchFilterFromState(): void {
-    const query = this.isSearchExpanded
-      ? this.searchQuery.toLowerCase().trim()
-      : "";
+    const query = this.isSearchExpanded ? this.searchQuery : "";
     this.filterFeedsAndFolders(query);
   }
 

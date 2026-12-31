@@ -5,8 +5,11 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  importBatchCompletedMessage,
   hasImportFailures,
   importBatchFailureMessage,
+  importBatchStartedMessage,
+  importBatchStoppedMessage,
   type ImportBatchSummary,
 } from "../../../src/services/import-announcements";
 
@@ -52,6 +55,27 @@ describe("importBatchFailureMessage", () => {
     expect(importBatchFailureMessage(summary({ failed: 2 }))).toBe(
       "Background import finished: 2 feeds failed.",
     );
+  });
+});
+
+describe("background import status messages", () => {
+  it("announces a concise start and completion with singular feed wording", () => {
+    expect(importBatchStartedMessage(1)).toBe(
+      "Background import started. Fetching articles from 1 feed.",
+    );
+    expect(importBatchCompletedMessage(summary({ processedCount: 1 }))).toBe(
+      "Background import completed. Processed 1 feed.",
+    );
+  });
+
+  it("announces plural counts and a stopped outcome", () => {
+    expect(importBatchStartedMessage(3)).toBe(
+      "Background import started. Fetching articles from 3 feeds.",
+    );
+    expect(importBatchCompletedMessage(summary())).toBe(
+      "Background import completed. Processed 3 feeds.",
+    );
+    expect(importBatchStoppedMessage()).toBe("Background import stopped.");
   });
 });
 

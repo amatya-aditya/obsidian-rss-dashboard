@@ -142,6 +142,8 @@ const PALETTE_COMMAND_LOG = [
 ];
 
 const STARTUP_SEQUENCE = [
+  "workspace.on:rss-dashboard:import-announcement",
+  "registerEvent",
   "loadData",
   "workspace.on:rss-dashboard:tag-chip-radius-changed",
   "registerEvent",
@@ -649,6 +651,8 @@ describe("onload steps (characterization)", () => {
       const { harness } = await startedPlugin();
 
       expect(harness.log).toEqual([
+        "workspace.on:rss-dashboard:import-announcement",
+        "registerEvent",
         "step:loadSettings",
         "loadData",
         "workspace.on:rss-dashboard:tag-chip-radius-changed",
@@ -861,6 +865,8 @@ describe("onload steps (characterization)", () => {
         "Error initializing RSS Dashboard plugin.",
       );
       expect(harness.log).toEqual([
+        "workspace.on:rss-dashboard:import-announcement",
+        "registerEvent",
         "step:loadSettings",
         "loadData",
         "workspace.on:rss-dashboard:tag-chip-radius-changed",

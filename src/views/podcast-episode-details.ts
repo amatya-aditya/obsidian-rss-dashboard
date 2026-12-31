@@ -2,6 +2,7 @@ import { FeedItem } from "../types/types";
 import { sanitizeAndAppendHtml } from "../utils/safe-html";
 import { itemAuthorText } from "../utils/item-author";
 import { isOpenableHttpUrl } from "../utils/url-utils";
+import { formatBytes } from "../utils/format-bytes";
 
 interface EpisodeMetaEntry {
   label: string;
@@ -34,22 +35,6 @@ export function selectEpisodeNotesHtml(item: FeedItem): string {
   }
 
   return description || itunesSummary || summary || "";
-}
-
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let value = bytes;
-  let unitIndex = 0;
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024;
-    unitIndex += 1;
-  }
-  const rounded =
-    value >= 10 || unitIndex === 0
-      ? Math.round(value)
-      : Math.round(value * 10) / 10;
-  return `${rounded} ${units[unitIndex]}`;
 }
 
 function buildLeadingMetaEntries(item: FeedItem): EpisodeMetaEntry[] {

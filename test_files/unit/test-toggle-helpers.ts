@@ -15,8 +15,11 @@ export function getToggleLabel(
   if (!target) {
     return null;
   }
+  const closest = Reflect.get(target, "closest");
   const label =
-    target instanceof Element ? target.closest(".checkbox-container") : null;
+    typeof closest === "function"
+      ? closest.call(target, ".checkbox-container")
+      : null;
   return label ?? target.querySelector(".checkbox-container");
 }
 

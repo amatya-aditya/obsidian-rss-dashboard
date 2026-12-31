@@ -3,6 +3,30 @@ import { buildArticle, createArticleListHarness } from "./article-list-harness";
 import type { FeedItem } from "../../../src/types/types";
 
 describe("ArticleList grouping header toggle", () => {
+  it("uses only rendered expanded rows as the Shift-click range order", () => {
+    const { list, cleanup } = createArticleListHarness({
+      settings: {
+        articleGroupBy: "feed",
+        viewStyle: "list",
+        collapsedFeedSections: ["Feed A"],
+      },
+      articles: [
+        buildArticle({ guid: "a1", feedTitle: "Feed A" }),
+        buildArticle({ guid: "b1", feedTitle: "Feed B" }),
+      ],
+    });
+
+    try {
+      list.render();
+
+      expect(
+        list.getRenderedArticleOrder().map((article) => article.guid),
+      ).toEqual(["b1"]);
+    } finally {
+      cleanup();
+    }
+  });
+
   it("renders Feed View as a flat article sequence when grouping is disabled", () => {
     const { container, list, cleanup } = createArticleListHarness({
       settings: { articleGroupBy: "none", viewStyle: "feed" },

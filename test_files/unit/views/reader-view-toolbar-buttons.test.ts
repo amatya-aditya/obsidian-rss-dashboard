@@ -38,7 +38,7 @@ type Internals = {
 };
 
 const TOOLBAR_NAMES = [
-  "Save article",
+  "Save content",
   "Mark as read/unread",
   "Star/unstar article",
   "Manage tags",
@@ -251,10 +251,16 @@ describe("ReaderView toolbar icon buttons", () => {
       }
     });
 
+    it("names the control for saving content, not for saving an article (#1758)", () => {
+      // The control serves articles and podcast episodes alike, so its own
+      // name must not narrow it to one of them (#1758 story 12).
+      expect(byAction("save").getAttribute("aria-label")).toBe("Save content");
+    });
+
     it("names the version its save will write, following the setting (#1184)", async () => {
       const save = byAction("save");
       // No article is displayed yet, so the placeholder claims no version.
-      expect(save.getAttribute("aria-label")).toBe("Save article");
+      expect(save.getAttribute("aria-label")).toBe("Save content");
 
       await openArticle();
       expect(save.getAttribute("aria-label")).toBe(
@@ -332,22 +338,22 @@ describe("ReaderView toolbar icon buttons", () => {
       expect(activeDocument.activeElement).toBe(byName("Open in browser"));
 
       press(activeDocument.activeElement as HTMLElement, "ArrowRight");
-      expect(activeDocument.activeElement).toBe(byName("Save article"));
+      expect(activeDocument.activeElement).toBe(byName("Save content"));
 
       press(activeDocument.activeElement as HTMLElement, "ArrowLeft");
       expect(activeDocument.activeElement).toBe(byName("Open in browser"));
 
       press(activeDocument.activeElement as HTMLElement, "Home");
-      expect(activeDocument.activeElement).toBe(byName("Save article"));
+      expect(activeDocument.activeElement).toBe(byName("Save content"));
       expect(tabStops()).toHaveLength(1);
     });
 
     it("does not capture Tab, so focus can leave the toolbar", () => {
-      byName("Save article").focus();
+      byName("Save content").focus();
 
-      expect(press(byName("Save article"), "Tab").defaultPrevented).toBe(false);
+      expect(press(byName("Save content"), "Tab").defaultPrevented).toBe(false);
       expect(
-        press(byName("Save article"), "Tab", { shiftKey: true })
+        press(byName("Save content"), "Tab", { shiftKey: true })
           .defaultPrevented,
       ).toBe(false);
     });

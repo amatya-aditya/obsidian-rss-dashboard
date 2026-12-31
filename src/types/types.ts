@@ -12,8 +12,12 @@ export interface FeedItem {
   pubDate: string;
   guid: string;
   read?: boolean;
+  /** Rule IDs whose first matching exclusion has already been processed. */
+  autoReadRuleIds?: string[];
   starred?: boolean;
   tags?: Tag[];
+  /** Tag names explicitly removed from this article, overriding auto-tag rules. */
+  autoTagExceptions?: string[];
   feedTitle: string;
   feedUrl: string;
   coverImage: string;
@@ -186,6 +190,8 @@ export interface Feed {
   autoDeleteDuration?: number;
   maxItemsLimit?: number;
   scanInterval?: number;
+  /** Per-feed refresh deadline in seconds; absent follows the global timeout. */
+  refreshTimeoutSeconds?: number;
   excludeFromRefresh?: boolean;
   /**
    * Completion time of the most recent refresh attempt, successful or not.
@@ -308,6 +314,7 @@ export interface Folder {
 }
 
 export type ViewLocation = "main" | "right-sidebar" | "left-sidebar" | "inline";
+export type ReaderViewLocation = ViewLocation | "main-tab";
 
 export type PodcastTheme =
   | "obsidian"
@@ -332,6 +339,16 @@ export interface MediaSettings {
   defaultYouTubeTag: string;
   defaultYouTubeTags: string[];
   defaultPodcastFolder: string;
+  /** Folder for episode audio saved locally on this device. */
+  podcastAudioFolder?: string;
+  /**
+   * Delete podcast audio automatically once it has been on this device for the
+   * retention window (#1915). Off by default; off is the only way to disable
+   * the rule, and a file marked Keep on this device is always exempt.
+   */
+  podcastDownloadAutoDelete?: boolean;
+  /** How many days a download this device recorded is kept, 1 to 365. */
+  podcastDownloadRetentionDays?: number;
   defaultPodcastTags: string[];
   defaultRssFolder: string;
   defaultRssTag: string;
@@ -363,6 +380,8 @@ export interface SavedTemplate {
    * on templates that follow the Default save version setting (#1185).
    */
   saveVersion?: SaveVersion;
+  /** Include positively identified post-article source and reference sections in fetched saves (#1839). */
+  includeArticleReferencesAndCredits?: boolean;
 }
 
 /**
@@ -517,6 +536,10 @@ export interface KeywordFilterRule {
   applyToURL?: boolean;
   enabled: boolean;
   createdAt: number;
+  /** Marks an article read once when this exclusion rule first hides it. */
+  autoReadOnMatch?: boolean;
+  /** Future-only activation cutoff; older stored items stay unread. */
+  autoReadAfterMs?: number;
 }
 
 export interface GlobalKeywordRulesSettings {
@@ -542,8 +565,11 @@ export type FeedStorageMode =
 
 export interface ArticleUserState {
   read?: boolean;
+  /** Rule IDs already processed for this article, including manual unread overrides. */
+  autoReadRuleIds?: string[];
   starred?: boolean;
   tags?: Tag[];
+  autoTagExceptions?: string[];
   saved?: boolean;
   savedFilePath?: string;
   playbackProgress?: {
@@ -569,7 +595,7 @@ export interface UserStateFile {
    * replay only when `record.seq <= checkpointByDevice[record.deviceId]`, so
    * one device's checkpoint never suppresses another device's pending records.
    * Absent on v3/v4 snapshots, which are read best-effort by treating
-   * `checkpointSequence` as this device's own checkpoint.
+   * `checkpointSequence` as the checkpoint of this device's path-derived ID.
    */
   checkpointByDevice?: Record<string, number>;
   /**
@@ -631,6 +657,7 @@ export interface RssDashboardSettings {
   /** Completion time for an explicit refresh of the complete eligible feed set. */
   lastGlobalRefreshCompletedAt: number;
   startupRefreshDelaySeconds: number;
+  feedRefreshTimeoutSeconds: number;
   maxItems: number;
   defaultAutoDeleteDuration: number;
   protectStarred: boolean;
@@ -681,7 +708,7 @@ export interface RssDashboardSettings {
     };
   };
   viewLocation: ViewLocation;
-  readerViewLocation: ViewLocation;
+  readerViewLocation: ReaderViewLocation;
   savedArticleOpenLocation: ViewLocation;
   useWebViewer: boolean;
 
@@ -833,6 +860,7 @@ export const DEFAULT_SETTINGS: RssDashboardSettings = {
   lastRefreshTimestamp: 0,
   lastGlobalRefreshCompletedAt: 0,
   startupRefreshDelaySeconds: 5,
+  feedRefreshTimeoutSeconds: 30,
   maxItems: 50,
   defaultAutoDeleteDuration: 30,
   protectStarred: true,
@@ -891,6 +919,9 @@ export const DEFAULT_SETTINGS: RssDashboardSettings = {
     defaultYouTubeTag: "Video",
     defaultYouTubeTags: ["Video"],
     defaultPodcastFolder: "Podcasts",
+    podcastAudioFolder: "RSS Dashboard/Saved podcasts",
+    podcastDownloadAutoDelete: false,
+    podcastDownloadRetentionDays: 30,
     defaultPodcastTags: ["podcast"],
     defaultRssFolder: "RSS",
     defaultRssTag: "RSS",

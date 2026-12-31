@@ -150,7 +150,7 @@ async function openCustomSaveDialog(
   internals(view).currentDisplayTitle = displayTitle;
 
   const saveButton = view.containerEl.querySelector<HTMLElement>(
-    '[aria-label="Save article"]',
+    '[aria-label="Save content"]',
   );
   if (!saveButton) throw new Error("Reader save button was not rendered");
   saveButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -230,11 +230,17 @@ async function createPendingTemplate(
     "#rss-saved-template-name",
   );
   if (!nameInput) throw new Error("Template-name input was not rendered");
-  const globalDefault = nameDialog.querySelector<HTMLInputElement>(
+  const globalDefault = nameDialog.querySelector<HTMLElement>(
     "#rss-saved-template-global-default",
   );
-  expect(globalDefault?.checked).toBe(false);
-  if (globalDefault) globalDefault.checked = makeGlobalDefault;
+  const globalDefaultInput = globalDefault?.querySelector<HTMLInputElement>(
+    'input[type="checkbox"]',
+  );
+  expect(globalDefault?.classList.contains("is-enabled")).toBe(false);
+  if (globalDefaultInput) {
+    globalDefaultInput.checked = makeGlobalDefault;
+    globalDefaultInput.dispatchEvent(new Event("change", { bubbles: true }));
+  }
   nameInput.value = name;
   Array.from(nameDialog.querySelectorAll<HTMLButtonElement>("button"))
     .find((button) => button.textContent === "Save")
@@ -695,7 +701,7 @@ describe("ReaderView custom save dialog behavior", () => {
 
     try {
       const saveButton = harness.view.containerEl.querySelector<HTMLElement>(
-        '[aria-label="Save article"]',
+        '[aria-label="Save content"]',
       );
       if (!saveButton) throw new Error("Reader save button was not rendered");
       saveButton.click();

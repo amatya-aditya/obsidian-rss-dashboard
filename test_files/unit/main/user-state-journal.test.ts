@@ -19,6 +19,7 @@ import {
 import { App, type PluginManifest } from "obsidian";
 import RssDashboardPlugin from "../../../main";
 import { FeedStorageRepository } from "../../../src/services/feed-storage-repository";
+import { isArticleStateOnlyUpdate } from "../../../src/utils/article-update";
 import {
   UserStateJournal,
   articleStateFromUpdates,
@@ -332,6 +333,37 @@ describe("device-local user-state journal (#1386)", () => {
     expect(starredOf(reloaded)).toBe(true);
   });
 
+  it("persists the one-time auto-read marker through manual unread and reload", async () => {
+    const { plugin } = await startPlugin();
+
+    await plugin.updateArticle(
+      GUID,
+      FEED_URL,
+      { read: true, autoReadRuleIds: ["global:rule-1"] } as Partial<FeedItem>,
+      false,
+    );
+    await plugin.flushPendingWrites();
+
+    expect(journalRecords(app)[0]?.changes).toMatchObject({
+      read: true,
+      autoReadRuleIds: ["global:rule-1"],
+    });
+    expect(snapshot(app).states["feed-1:guid-1"]?.autoReadRuleIds).toEqual([
+      "global:rule-1",
+    ]);
+
+    const { plugin: reloaded } = await startPlugin();
+    await reloaded.updateArticle(GUID, FEED_URL, { read: false }, false);
+    await reloaded.flushPendingWrites();
+
+    const { plugin: reloadedAgain } = await startPlugin();
+    const saved = reloadedAgain.settings.feeds[0].items.find(
+      (entry) => entry.guid === GUID,
+    ) as (FeedItem & { autoReadRuleIds?: string[] }) | undefined;
+    expect(saved?.read).toBe(false);
+    expect(saved?.autoReadRuleIds).toEqual(["global:rule-1"]);
+  });
+
   it("validates and replays inheriting tags and explicit orphan appearance", async () => {
     const tags = [
       { name: "Inherited" },
@@ -347,6 +379,30 @@ describe("device-local user-state journal (#1386)", () => {
     expect(
       plugin.settings.feeds[0].items.find((entry) => entry.guid === GUID)?.tags,
     ).toEqual(tags);
+  });
+
+  it("restores auto-tag exceptions after a journaled article update and reload", async () => {
+    const { plugin } = await startPlugin();
+    await plugin.updateArticle(
+      GUID,
+      FEED_URL,
+      { tags: [], autoTagExceptions: ["RSS"] },
+      false,
+    );
+    await plugin.flushPendingWrites();
+
+    const { plugin: reloaded } = await startPlugin();
+    expect(
+      reloaded.settings.feeds[0].items.find((entry) => entry.guid === GUID)
+        ?.autoTagExceptions,
+    ).toEqual(["RSS"]);
+  });
+
+  it("journals auto-tag exceptions with article tag updates", () => {
+    expect(articleStateFromUpdates({ autoTagExceptions: ["RSS"] })).toEqual({
+      autoTagExceptions: ["RSS"],
+    });
+    expect(isArticleStateOnlyUpdate({ autoTagExceptions: ["RSS"] })).toBe(true);
   });
 
   it("ignores a truncated final record and keeps the earlier valid ones", async () => {
@@ -421,8 +477,11 @@ describe("device-local user-state journal (#1386)", () => {
     await adapter(app).write(
       USER_STATE_PATH,
       JSON.stringify({
-        version: 4,
+        version: 5,
         checkpointSequence: 5,
+        checkpointByDevice: {
+          [new UserStateJournal(app, { pluginDir: PLUGIN_DIR }).deviceId]: 5,
+        },
         states: {
           "feed-1:guid-1": { read: false, starred: false, saved: false },
         },
@@ -442,19 +501,19 @@ describe("device-local user-state journal (#1386)", () => {
     expect(readOf(reloaded)).toBe(true);
   });
 
-  it("raises the sequence floor when a checkpoint truncates past the journal", async () => {
+  it("raises the sequence floor when a checkpoint is past the journal", async () => {
     const journal = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
     await journal.append([
       { feedId: "feed-1", guid: GUID, changes: { read: true } },
     ]);
 
-    await journal.truncateThrough(9);
+    await journal.dropCoveredRecords({ [journal.deviceId]: 9 });
     await journal.append([
       { feedId: "feed-1", guid: SECOND_GUID, changes: { starred: true } },
     ]);
 
     expect(journal.lastSequence).toBe(10);
-    expect(journalRecords(app).map((record) => record.seq)).toEqual([10]);
+    expect(journalRecords(app).map((record) => record.seq)).toEqual([1, 10]);
   });
 
   it("truncates a journal file that already exists", async () => {
@@ -465,7 +524,7 @@ describe("device-local user-state journal (#1386)", () => {
     refuseRenameOntoExisting(app);
     const journal = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
 
-    await journal.truncateThrough(1);
+    await journal.dropCoveredRecords({ "device-test": 1 });
 
     expect(journalRecords(app).map((record) => record.seq)).toEqual([2]);
     expect(adapterFiles(app).has(`${JOURNAL_PATH}.tmp`)).toBe(false);

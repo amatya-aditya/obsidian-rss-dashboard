@@ -1,0 +1,422 @@
+/*
+ * Podcast downloads in Media settings (#1912).
+ *
+ * The list is built like the starred-import preview: one flat grid row per
+ * file, a bold group row carrying the count and its own collapse control, a
+ * checkbox on every row for the bulk action, and hairline separators instead
+ * of a boxy table. It has to survive a 324px settings pane and a phone.
+ *
+ * Buttons are written as `button.<class>` on purpose: Obsidian paints every
+ * `<button>` without the clickable-icon class through `button:not(.clickable-icon)`,
+ * so a bare class rule would lose its transparent fill and shadow reset.
+ */
+
+/* One surface for the note's remarks: the vault statement, what Keep exempts
+ * from, and the sync caveat. Bare paragraphs under the heading read as loose
+ * text, so the note lists them and carries the marker itself. */
+.rss-dashboard-downloads-note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2-2);
+  margin: var(--size-4-1) 0 var(--size-4-2);
+  padding: var(--size-4-2);
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+}
+
+.rss-dashboard-downloads-remarks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2-2);
+  margin: 0;
+  padding-left: var(--size-4-4);
+  list-style: disc outside;
+}
+
+.rss-dashboard-downloads-callout {
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  line-height: var(--line-height-tight);
+  margin: 0;
+}
+
+.rss-dashboard-downloads-caveat {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  line-height: var(--line-height-tight);
+  margin: 0;
+}
+
+/* The list's own tally, between the note and the rows: a fact about what is on
+ * disk rather than a rule about the list (#1961). */
+.rss-dashboard-downloads-status {
+  margin: 0 0 var(--size-4-1);
+}
+
+.rss-dashboard-downloads-summary {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  margin: 0;
+}
+
+/* Says what a row's Keep action exempts from, as the note's second remark
+ * (#1961). Muted like the caveat beside it, because it explains a consequence
+ * rather than naming a control the listener must find. */
+.rss-dashboard-downloads-keep-help {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  line-height: var(--line-height-tight);
+  margin: 0;
+}
+
+/* One section gap below the downloads block, so the next heading is as far away
+ * as every other section in the tab. */
+.rss-dashboard-downloads-section {
+  margin-bottom: var(--size-4-4);
+}
+
+.rss-dashboard-downloads-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  overflow: hidden;
+}
+
+.rss-dashboard-downloads-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.rss-dashboard-downloads-group + .rss-dashboard-downloads-group {
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.rss-dashboard-downloads-row {
+  display: grid;
+  align-items: center;
+  gap: var(--size-2-2);
+  padding: 4px var(--size-4-2);
+  border-bottom: 1px solid var(--background-modifier-border);
+  font-size: 0.9rem;
+}
+
+.rss-dashboard-downloads-group .rss-dashboard-downloads-row:last-child {
+  border-bottom: none;
+}
+
+.rss-dashboard-downloads-row--group {
+  grid-template-columns: 20px minmax(0, 1fr) auto 24px;
+  background: var(--background-secondary);
+  font-weight: var(--font-semibold);
+}
+
+.rss-dashboard-downloads-row--episode {
+  /* The action labels change length with the row's state: `Delete` becomes
+   * `Undo`, `Keep` becomes `Kept`. A content-sized action track resized every
+   * time, so the size and title columns beside it shifted with it (#1915
+   * drive). The track is fixed and the two actions share it. */
+  grid-template-columns: 20px minmax(0, 1fr) auto 8rem;
+  font-weight: var(--font-normal);
+}
+
+.rss-dashboard-downloads-row--episode .rss-dashboard-downloads-name {
+  padding-left: 14px;
+}
+
+.rss-dashboard-downloads-row--reveal {
+  grid-template-columns: minmax(0, 1fr);
+  padding-left: 38px;
+}
+
+.rss-dashboard-downloads-row:hover {
+  background: var(--background-modifier-hover);
+}
+
+.rss-dashboard-downloads-row.is-selected {
+  background: var(--background-modifier-hover);
+}
+
+.rss-dashboard-downloads-row.is-pending .rss-dashboard-downloads-name-text {
+  color: var(--text-muted);
+}
+
+.rss-dashboard-downloads-checkbox {
+  justify-self: center;
+  margin: 0;
+}
+
+.rss-dashboard-downloads-checkbox:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+
+/* The countdown suffix is a child of the name cell, so the cell must not clip
+ * it: the title span carries the truncation, not the row. */
+.rss-dashboard-downloads-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* Hidden until the rule is turned on. A settings row is `display: flex` from
+ * the host theme, so the `hidden` attribute alone would not hide it. */
+.rss-dashboard-downloads-days[hidden] {
+  display: none;
+}
+
+.rss-dashboard-downloads-name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rss-dashboard-downloads-meta,
+.rss-dashboard-downloads-size {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  white-space: nowrap;
+}
+
+/* The countdown rides beside the ellipsizing title (#1915): the title shrinks
+ * and truncates, this suffix keeps its whole width so the remaining time is
+ * never the part that gets cut. */
+.rss-dashboard-downloads-countdown {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  white-space: nowrap;
+}
+
+/* Phone-width rows (#1974). Keep the checkbox beside a naturally wrapping
+ * title, pair size and retention in muted text beneath it, and put both actions
+ * on their own right-aligned line. The title cell uses subgrid so its nested
+ * countdown shares the metadata row with the sibling size cell. The container
+ * query leaves the four-track desktop layout untouched. */
+@container rss-dashboard-settings (max-width: 480px) {
+  /* Obsidian's mobile palette maps secondary onto the page background. Use
+   * its alternate secondary surface to keep the podcast group header distinct. */
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--group:not(:hover) {
+    background: var(--background-secondary-alt);
+  }
+
+  .rss-dashboard-downloads-list .rss-dashboard-downloads-row--episode {
+    grid-template-columns: 20px max-content max-content minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
+    align-items: start;
+    gap: var(--size-2-1) var(--size-2-2);
+    padding-block: var(--size-2-2);
+  }
+
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--episode
+    .rss-dashboard-downloads-checkbox {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: start;
+    margin-top: 2px;
+  }
+
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--episode
+    .rss-dashboard-downloads-name {
+    grid-column: 2 / -1;
+    grid-row: 1 / span 2;
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-template-rows: subgrid;
+    align-items: start;
+    gap: 0;
+    padding-left: 0;
+  }
+
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--episode
+    .rss-dashboard-downloads-name-text {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--episode
+    .rss-dashboard-downloads-countdown {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--episode
+    .rss-dashboard-downloads-countdown::before {
+    content: "·";
+    margin-right: var(--size-2-2);
+  }
+
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--episode
+    .rss-dashboard-downloads-size {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: start;
+  }
+
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--episode
+    .rss-dashboard-downloads-actions {
+    grid-column: 2 / -1;
+    grid-row: 3;
+    justify-self: end;
+    width: 8rem;
+  }
+
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--episode
+    .rss-dashboard-downloads-actions
+    button {
+    min-height: 36px;
+  }
+}
+
+.rss-dashboard-downloads-size {
+  justify-self: end;
+}
+
+button.rss-dashboard-downloads-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-s);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+}
+
+button.rss-dashboard-downloads-toggle:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+button.rss-dashboard-downloads-action {
+  justify-self: end;
+  min-height: 26px;
+  margin: 0;
+  padding: 2px var(--size-4-2);
+  border: none;
+  border-radius: var(--radius-s);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+}
+
+/* Keep sits beside Delete in one action cell, so the row keeps its four
+ * columns and both actions stay on the 324px pane's last line (#1915). */
+.rss-dashboard-downloads-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  /* Fill the fixed track: a content-sized cell would shrink and take the
+   * controls beside it with it. */
+  justify-self: stretch;
+}
+
+/* Half the track each, centred, so which label is showing never changes the
+ * width of this cell or the position of anything left of it. */
+.rss-dashboard-downloads-actions button {
+  flex: 1 1 0;
+  min-width: 0;
+  text-align: center;
+  white-space: nowrap;
+}
+
+button.rss-dashboard-downloads-keep.is-muted {
+  color: var(--text-muted);
+}
+
+button.rss-dashboard-downloads-action:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+button.rss-dashboard-downloads-action.is-destructive {
+  color: var(--text-error);
+}
+
+button.rss-dashboard-downloads-reveal {
+  justify-self: start;
+  min-height: 26px;
+  margin: 0;
+  padding: 2px 0;
+  border: none;
+  border-radius: var(--radius-s);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+button.rss-dashboard-downloads-reveal:hover {
+  color: var(--text-normal);
+}
+
+.rss-dashboard-downloads-selection {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+  margin-top: var(--size-4-2);
+  padding: 6px var(--size-4-2);
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+}
+
+.rss-dashboard-downloads-selection[hidden] {
+  display: none;
+}
+
+.rss-dashboard-downloads-selection-text {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+button.rss-dashboard-downloads-selection-delete {
+  min-height: 28px;
+  margin: 0;
+  padding: 2px var(--size-4-2);
+  border: none;
+  border-radius: var(--radius-s);
+  background: var(--interactive-accent);
+  box-shadow: none;
+  color: var(--text-on-accent);
+  font-size: var(--font-ui-small);
+}
+
+@media (pointer: coarse) {
+  button.rss-dashboard-downloads-action,
+  button.rss-dashboard-downloads-reveal,
+  button.rss-dashboard-downloads-selection-delete {
+    min-height: 36px;
+  }
+
+  button.rss-dashboard-downloads-toggle {
+    width: 32px;
+    height: 32px;
+  }
+
+  .rss-dashboard-downloads-checkbox {
+    width: 18px;
+    height: 18px;
+  }
+}

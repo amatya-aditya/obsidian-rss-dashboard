@@ -79,6 +79,10 @@ export default defineConfig([
     rules: {
       "obsidianmd/no-nodejs-modules": "off",
       "obsidianmd/rule-custom-message": "off",
+      // Maintenance scripts read the checked-in fixture vault on disk. Its
+      // config folder is always `.obsidian`; the user-configurable concern this
+      // rule protects applies to the plugin runtime, not to these tools.
+      "obsidianmd/hardcoded-config-path": "off",
     },
   },
   {
@@ -184,6 +188,9 @@ export default defineConfig([
       // Tests intentionally use jsdom/native DOM, Node fixtures, and same-window
       // assertions. Production code remains covered by these Obsidian rules.
       "obsidianmd/no-nodejs-modules": "off",
+      // A test fixture vault has a fixed `.obsidian` folder; there is no
+      // Vault#configDir to read from inside a Node-side test.
+      "obsidianmd/hardcoded-config-path": "off",
       "obsidianmd/prefer-instanceof": "off",
       "obsidianmd/prefer-window-timers": "off",
       "@typescript-eslint/unbound-method": "off",
@@ -275,10 +282,11 @@ export default defineConfig([
     },
   },
   {
-    // Architecture guardrails (#253, #436). Existing violations are recorded
-    // in scripts/eslint-suppressions.json, kept out of the repo root so the
-    // community directory scanner never loads it; new ones fail the build.
-    // Prune it with `npm run lint:prune` after a refactor removes one.
+    // Architecture guardrails (#253, #436, #1094). The suppression ledger,
+    // scripts/eslint-suppressions.json, is empty: every violation is cleared,
+    // so a new one fails the build. The file stays out of the repo root so the
+    // community directory scanner never loads it, and it must exist because
+    // lint passes it with --suppressions-location.
     files: ["main.ts", "src/**/*.ts"],
     rules: {
       "max-lines-per-function": [

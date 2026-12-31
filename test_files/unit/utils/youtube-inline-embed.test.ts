@@ -3,6 +3,7 @@ import {
   setRequestUrlHandler,
   type RequestUrlHandler,
   type RequestUrlParam,
+  Platform,
 } from "obsidian";
 import {
   __resetYouTubeInlinePlaybackAvailability,
@@ -59,6 +60,21 @@ afterEach(() => {
   setRequestUrlHandler(null);
   document.body.empty();
   vi.restoreAllMocks();
+});
+
+it("plays the nocookie embed directly where the host refuses the device", async () => {
+  vi.spyOn(Platform, "isAndroidApp", "get").mockReturnValue(true);
+  const requests = vi.fn();
+  setRequestUrlHandler(requests as unknown as RequestUrlHandler);
+  const container = containerWithMarkedLink();
+  enhanceYouTubeEmbeds(container);
+
+  await clickPlay(container);
+
+  expect(container.querySelector("iframe")?.getAttribute("src")).toBe(
+    `https://www.youtube-nocookie.com/embed/${VIDEO_ID}?rel=0&autoplay=1`,
+  );
+  expect(requests).not.toHaveBeenCalled();
 });
 
 describe("youTubeEmbedHostUrl", () => {

@@ -1,11 +1,16 @@
 // Fast pre-commit gate: lint only the staged files and run only the unit tests
 // that exercise them. CI runs the full lint, type-check, and test suite, so
 // this hook trades breadth for a short loop.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { stripVTControlCharacters } from "node:util";
 
 const LINTABLE = /\.(?:ts|mjs|cjs|js)$/;
 const TEST_INPUT = /\.(?:ts|mjs|md)$/;
+const STYLESHEET_INPUT = /^src\/styles\/.*\.css$/;
 
 // Files whose change can alter any test's outcome without appearing in a
 // test's import graph: runner configuration, shared setup, the Obsidian stub,
@@ -34,6 +39,8 @@ export function planStagedChecks(stagedPaths) {
     return { lint, tests: { mode: "all", files: [] } };
   }
 
+  const hasStylesheetChanges = paths.some((p) => STYLESHEET_INPUT.test(p));
+
   const files = paths.filter(
     (p) =>
       TEST_INPUT.test(p) &&
@@ -45,8 +52,9 @@ export function planStagedChecks(stagedPaths) {
 
   return {
     lint,
-    tests:
-      files.length > 0
+    tests: hasStylesheetChanges
+      ? { mode: "styles", files }
+      : files.length > 0
         ? { mode: "related", files }
         : { mode: "none", files: [] },
   };
@@ -65,7 +73,25 @@ function stagedPaths() {
   return result.stdout.split("\0").filter(Boolean);
 }
 
-// A passing step costs one line; a failing step replays everything it printed.
+export function vitestFileSummary(output) {
+  const line = stripVTControlCharacters(output)
+    .split(/\r?\n/)
+    .find((entry) => /^\s*Test Files\s+/.test(entry));
+  if (line) return line.trim().replace(/\s+/g, " ");
+  if (/No test files found/.test(output)) return "Test Files 0";
+  return "";
+}
+
+export function formatProgressStart(label) {
+  return `[pre-commit] ${label} started\n`;
+}
+
+export function formatProgressHeartbeat(label, elapsedMs) {
+  const elapsedSeconds = Math.ceil(elapsedMs / 1000);
+  return `[pre-commit] ${label} still running (${elapsedSeconds}s)...\n`;
+}
+
+// Passing steps print a summary. Failing steps retain their output in a log.
 // Set PRECOMMIT_VERBOSE=1 to stream every step's output as it runs.
 export function summarizeStep(label, result, elapsedMs) {
   if (result.status === 0) {
@@ -81,7 +107,7 @@ export function summarizeStep(label, result, elapsedMs) {
   };
 }
 
-function runNode(label, script, args) {
+function runNode(label, script, args, summarizeOutput = () => "") {
   if (process.env.PRECOMMIT_VERBOSE === "1") {
     process.stdout.write(`[pre-commit] ${label}\n`);
     const result = spawnSync(process.execPath, [script, ...args], {
@@ -98,13 +124,114 @@ function runNode(label, script, args) {
     maxBuffer: 256 * 1024 * 1024,
   });
   const summary = summarizeStep(label, result, Date.now() - started);
-  process.stdout.write(summary.text);
-  if (!summary.ok) {
+  const details = summarizeOutput(result.stdout ?? "");
+  if (summary.ok) {
+    process.stdout.write(
+      summary.text.trimEnd() + (details ? " — " + details : "") + "\n",
+    );
+    return;
+  }
+
+  let logPath;
+  try {
+    logPath = join(
+      mkdtempSync(join(tmpdir(), "rss-dashboard-hook-")),
+      "failure.log",
+    );
+    writeFileSync(logPath, summary.text + (result.error?.stack ?? ""));
+  } catch {
+    process.stderr.write(summary.text + (result.error?.stack ?? ""));
     process.exit(result.status ?? 1);
   }
+  process.stderr.write(
+    `[pre-commit] ${label} FAILED${details ? " — " + details : ""}. Full output: ${logPath}\n`,
+  );
+  process.exit(result.status ?? 1);
 }
 
-function main() {
+async function runNodeWithProgress(
+  label,
+  script,
+  args,
+  summarizeOutput = () => "",
+) {
+  const verbose = process.env.PRECOMMIT_VERBOSE === "1";
+  const started = Date.now();
+  const heartbeat = "Related unit tests";
+  process.stdout.write(formatProgressStart(heartbeat));
+
+  let stdout = "";
+  let stderr = "";
+  let error;
+  let settled = false;
+  let interval;
+  const result = await new Promise((resolve) => {
+    const child = spawn(process.execPath, [script, ...args], {
+      stdio: verbose ? "inherit" : ["ignore", "pipe", "pipe"],
+    });
+    interval = setInterval(() => {
+      process.stdout.write(
+        formatProgressHeartbeat(heartbeat, Date.now() - started),
+      );
+    }, 15_000);
+    const finish = (status) => {
+      if (settled) return;
+      settled = true;
+      clearInterval(interval);
+      resolve({ status, stdout, stderr, error });
+    };
+    if (!verbose) {
+      child.stdout.setEncoding("utf8");
+      child.stderr.setEncoding("utf8");
+      child.stdout.on("data", (chunk) => {
+        stdout += chunk;
+      });
+      child.stderr.on("data", (chunk) => {
+        stderr += chunk;
+      });
+    }
+    child.on("error", (spawnError) => {
+      error = spawnError;
+      finish(1);
+    });
+    child.on("close", (status) => finish(status ?? 1));
+  });
+
+  if (verbose) {
+    if (result.status !== 0) {
+      process.stderr.write(result.error?.stack ?? "");
+      process.exit(result.status);
+    }
+    return;
+  }
+
+  const summary = summarizeStep(label, result, Date.now() - started);
+  const details = summarizeOutput(stdout);
+  if (summary.ok) {
+    process.stdout.write(
+      summary.text.trimEnd() + (details ? " — " + details : "") + "\n",
+    );
+    return;
+  }
+
+  let logPath;
+  try {
+    logPath = join(
+      mkdtempSync(join(tmpdir(), "rss-dashboard-hook-")),
+      "failure.log",
+    );
+    writeFileSync(logPath, summary.text + (result.error?.stack ?? ""));
+  } catch {
+    process.stderr.write(summary.text + (result.error?.stack ?? ""));
+    process.exit(result.status ?? 1);
+  }
+  process.stderr.write(
+    `[pre-commit] ${label} FAILED${details ? " — " + details : ""}. Full output: ${logPath}\n`,
+  );
+  process.exit(result.status ?? 1);
+}
+
+async function main() {
   const plan = planStagedChecks(stagedPaths());
 
   if (plan.lint.length > 0) {
@@ -131,20 +258,40 @@ function main() {
   const vitest = "node_modules/vitest/vitest.mjs";
   const vitestArgs = ["--config", "vitest.config.mjs", "--reporter=dot"];
   if (plan.tests.mode === "all") {
-    runNode("Running the full unit suite...", vitest, ["run", ...vitestArgs]);
+    runNode(
+      "Running the full unit suite...",
+      vitest,
+      ["run", ...vitestArgs],
+      vitestFileSummary,
+    );
+  } else if (plan.tests.mode === "styles") {
+    runNode(
+      "Running stylesheet contract tests...",
+      vitest,
+      ["run", ...vitestArgs, "test_files/unit/styles", ...plan.tests.files],
+      vitestFileSummary,
+    );
   } else if (plan.tests.mode === "related") {
-    runNode("Running unit tests related to staged files...", vitest, [
-      "related",
-      "--run",
-      "--passWithNoTests",
-      ...vitestArgs,
-      ...plan.tests.files,
-    ]);
+    await runNodeWithProgress(
+      "Running unit tests related to staged files...",
+      vitest,
+      [
+        "related",
+        "--run",
+        "--passWithNoTests",
+        ...vitestArgs,
+        ...plan.tests.files,
+      ],
+      vitestFileSummary,
+    );
   } else {
     process.stdout.write("[pre-commit] No staged code; skipping unit tests.\n");
   }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main();
+  main().catch((error) => {
+    process.stderr.write(error?.stack ?? String(error));
+    process.exit(1);
+  });
 }

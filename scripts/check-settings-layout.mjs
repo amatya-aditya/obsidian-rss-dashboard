@@ -25,12 +25,14 @@ import {
   connect,
   evaluate,
   pageTargetsOn,
+  pollUntilReady,
   readDevToolsActivePort,
 } from "./obsidian-cdp.mjs";
 import { basename, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 import { setTimeout } from "node:timers";
 
-/** The tabs reviewed in #1819; Storage, Rules and About keep their own layout. */
+/** The tabs reviewed in #1819; Rules and About keep their own layout. */
 const REVIEWED_TABS = [
   "General",
   "Display",
@@ -49,6 +51,7 @@ const REVIEWED_TABS = [
  */
 const DEFAULT_WIDTHS = [600, 700, 850, 900, 1440];
 const MOBILE_WIDTHS = [390];
+const MOBILE_SETTINGS_READY_TIMEOUT_MS = 10_000;
 
 const HOST = "localhost";
 
@@ -65,6 +68,7 @@ Options:
                          the vault window and check a phone pane. Implies --touch
                          and defaults --widths to ${MOBILE_WIDTHS.join(",")}.
   --widths <list>        Comma-separated window widths. Default: ${DEFAULT_WIDTHS.join(",")}.
+  --tag-opacity          Open and measure tag opacity controls in the Tags tab.
   --port <n>             Debug port, when the profile has no DevToolsActivePort.
   --help                 Print this text.
 `;
@@ -91,6 +95,8 @@ function parseArgs(argv) {
         .map((entry) => Number(entry.trim()))
         .filter((entry) => Number.isFinite(entry) && entry > 0);
       i += 1;
+    } else if (arg === "--tag-opacity") {
+      options.tagOpacity = true;
     } else if (arg === "--port") {
       options.port = Number(value);
       i += 1;
@@ -228,37 +234,286 @@ async function clickTab(connection, tab) {
   );
 }
 
+/** Waits for one mobile-settings setup condition, keeping setup failures clear. */
+export async function waitForMobileSettingsReadiness({
+  attempt,
+  phase,
+  budgetMs = MOBILE_SETTINGS_READY_TIMEOUT_MS,
+  intervalMs,
+  now,
+  sleep,
+}) {
+  return pollUntilReady({
+    attempt: async () => ((await attempt()) ? true : undefined),
+    budgetMs,
+    intervalMs,
+    now,
+    sleep,
+    onTimeout: () =>
+      new Error(
+        `Mobile settings fixture setup did not become ready: ${phase} (timed out after ${budgetMs}ms).`,
+      ),
+  });
+}
+
 /** Opens Settings on the plugin tab inside the vault window, as a phone does. */
 async function prepareMobileSettings(pages, options) {
   const page = vaultWindow(pages, options.expectVault);
   const connection = connect(page.webSocketDebuggerUrl);
-  await connection.opened;
-  await evaluate(
-    connection,
-    "(() => { window.app.emulateMobile(true); return 'mobile'; })()",
-  );
-  await delay(700);
-  await evaluate(
-    connection,
-    "(() => { window.app.setting.open(); return 'settings'; })()",
-  );
-  await delay(900);
-  const opened = await evaluate(
-    connection,
-    "(() => {\n" +
-      "  const tab = window.app.setting.pluginTabs.find((entry) => entry.id === 'rss-dashboard');\n" +
-      "  if (!tab) return 'missing';\n" +
-      "  window.app.setting.openTabById('rss-dashboard');\n" +
-      "  return 'tab';\n" +
-      "})()",
-  );
-  if (opened.value !== "tab") {
-    throw new Error(
-      "The rss-dashboard settings tab is not available. Enable the plugin in this profile first.",
+  let settingsConnection = connection;
+  try {
+    await connection.opened;
+    await waitForMobileSettingsReadiness({
+      phase: "Obsidian mobile settings API",
+      attempt: async () => {
+        try {
+          return (
+            (
+              await evaluate(
+                connection,
+                "Boolean(window.app?.setting && typeof window.app.emulateMobile === 'function')",
+              )
+            ).value === true
+          );
+        } catch {
+          return false;
+        }
+      },
+    });
+    await evaluate(
+      connection,
+      "(() => { window.app.emulateMobile(true); return 'mobile'; })()",
     );
+    await waitForMobileSettingsReadiness({
+      phase: "mobile workspace initialization",
+      attempt: async () => {
+        try {
+          return (
+            (
+              await evaluate(
+                connection,
+                "document.readyState === 'complete' && Boolean(window.app?.setting && window.app.workspace?.activeLeaf)",
+              )
+            ).value === true
+          );
+        } catch {
+          return false;
+        }
+      },
+    });
+    await waitForMobileSettingsReadiness({
+      phase: "opening Obsidian Settings",
+      attempt: async () => {
+        try {
+          return (
+            (
+              await evaluate(
+                connection,
+                "(() => { if (!window.app?.setting?.open) return false; window.app.setting.open(); return true; })()",
+              )
+            ).value === true
+          );
+        } catch {
+          return false;
+        }
+      },
+    });
+    await waitForMobileSettingsReadiness({
+      phase: "rss-dashboard settings tab registration",
+      attempt: async () => {
+        try {
+          return (
+            (
+              await evaluate(
+                connection,
+                "window.app.setting.pluginTabs.some((entry) => entry.id === 'rss-dashboard')",
+              )
+            ).value === true
+          );
+        } catch {
+          return false;
+        }
+      },
+    });
+    await waitForMobileSettingsReadiness({
+      phase: "opening the rss-dashboard settings tab",
+      attempt: async () => {
+        try {
+          return (
+            (
+              await evaluate(
+                connection,
+                "(() => { if (!window.app?.setting?.openTabById) return false; window.app.setting.openTabById('rss-dashboard'); return true; })()",
+              )
+            ).value === true
+          );
+        } catch {
+          return false;
+        }
+      },
+    });
+    await waitForMobileSettingsReadiness({
+      phase: "plugin settings pane and tab controls",
+      attempt: async () => {
+        try {
+          const readyExpression =
+            "(() => { const pane = document.querySelector('.rss-dashboard-settings-tab-content'); " +
+            "return Boolean(pane && document.querySelectorAll('.rss-dashboard-settings-tab-btn').length >= 8); })()";
+          if (
+            (await evaluate(settingsConnection, readyExpression)).value === true
+          ) {
+            return true;
+          }
+
+          if (settingsConnection === connection) {
+            const settingsPage = settingsWindow(
+              await pageTargetsOn(
+                HOST,
+                options.port ?? readDevToolsActivePort(options.profile),
+              ),
+              options.expectVault,
+            );
+            settingsConnection = connect(settingsPage.webSocketDebuggerUrl);
+            await settingsConnection.opened;
+          }
+          return (
+            (await evaluate(settingsConnection, readyExpression)).value === true
+          );
+        } catch {
+          return false;
+        }
+      },
+    });
+    return { connection: settingsConnection, mobileConnection: connection };
+  } catch (error) {
+    try {
+      await evaluate(
+        connection,
+        "(() => { window.app.emulateMobile(false); return 'desktop'; })()",
+      );
+    } catch {
+      // The profile is disposable; cleanup is best effort if setup failed.
+    }
+    if (settingsConnection !== connection) settingsConnection.close();
+    connection.close();
+    throw error;
   }
-  await delay(900);
-  return connection;
+}
+
+export function auditTagOpacity(pane) {
+  const controls = pane.querySelectorAll("details.rss-dashboard-tag-opacity");
+  if (controls.length < 2) return ["expected at least two opacity disclosures"];
+
+  const issues = [];
+  const pixels = (value) => Number.parseFloat(value) || 0;
+  for (const disclosure of controls) {
+    const wasOpen = disclosure.open;
+    try {
+      disclosure.open = true;
+      const row = disclosure.querySelector(".rss-dashboard-tag-opacity-row");
+      const slider = row?.querySelector('input[type="range"]');
+      const number = row?.querySelector('input[type="number"]');
+      const suffix = row?.querySelector(".rss-dashboard-tag-opacity-percent");
+      const label = slider?.getAttribute("aria-label") ?? "Opacity";
+      if (!slider || !number || !suffix) {
+        issues.push(
+          label + ": slider, number field, or percent suffix missing",
+        );
+        continue;
+      }
+
+      const view = pane.ownerDocument.defaultView;
+      const box = (el) => el.getBoundingClientRect();
+      const visible = (el) =>
+        box(el).width > 0 &&
+        box(el).height > 0 &&
+        view.getComputedStyle(el).visibility === "visible";
+      if (![slider, number, suffix].every(visible)) {
+        issues.push(label + ": slider, number field, or percent suffix hidden");
+        continue;
+      }
+
+      const parent = disclosure.parentElement;
+      const parentStyle = view.getComputedStyle(parent);
+      const availableWidth =
+        parent.clientWidth -
+        pixels(parentStyle.paddingLeft) -
+        pixels(parentStyle.paddingRight);
+      const rowStyle = view.getComputedStyle(row);
+      const rowWidth =
+        row.clientWidth -
+        pixels(rowStyle.paddingLeft) -
+        pixels(rowStyle.paddingRight);
+      const margins = [slider, number, suffix].reduce((total, control) => {
+        const style = view.getComputedStyle(control);
+        return total + pixels(style.marginLeft) + pixels(style.marginRight);
+      }, 0);
+      const expectedWidth =
+        rowWidth -
+        box(number).width -
+        box(suffix).width -
+        margins -
+        2 * pixels(rowStyle.columnGap);
+      if (
+        Math.abs(box(row).width - availableWidth) > 2 ||
+        Math.abs(box(slider).width - expectedWidth) > 2 ||
+        box(slider).right > box(number).left + 2 ||
+        box(number).right > box(suffix).left + 2
+      ) {
+        issues.push(
+          label +
+            ": slider is " +
+            box(slider).width +
+            "px (expected " +
+            expectedWidth +
+            "px), row is " +
+            box(row).width +
+            "px (expected " +
+            availableWidth +
+            "px)",
+        );
+      }
+    } finally {
+      disclosure.open = wasOpen;
+    }
+  }
+  return issues;
+}
+
+/** Checks visible Storage clear buttons stay compact and pinned to the input end. */
+export function auditSettingsClearButtons(pane) {
+  const view = pane.ownerDocument.defaultView;
+  const issues = [];
+  let visibleButtons = 0;
+  for (const wrap of pane.querySelectorAll(".rss-input-clear-wrap")) {
+    const input = wrap.querySelector("input");
+    const button = wrap.querySelector(
+      "button.search-input-clear-button.rss-input-clear-button",
+    );
+    if (!input || !button) continue;
+    if (view.getComputedStyle(button).display === "none") continue;
+
+    visibleButtons += 1;
+    const inputBox = input.getBoundingClientRect();
+    const buttonBox = button.getBoundingClientRect();
+    const label =
+      wrap
+        .closest(".setting-item")
+        ?.querySelector(".setting-item-name")
+        ?.textContent?.trim() || "Storage input";
+    const rtl = view.getComputedStyle(wrap).direction === "rtl";
+    const endOffset = rtl
+      ? Math.abs(buttonBox.left - inputBox.left)
+      : Math.abs(buttonBox.right - inputBox.right);
+    if (buttonBox.width > 32 || endOffset > 2) {
+      issues.push(
+        `${label}: clear button is ${Math.round(buttonBox.width)}px wide with ${Math.round(endOffset)}px end offset (expected at most 32px wide and 2px offset)`,
+      );
+    }
+  }
+  if (visibleButtons === 0)
+    issues.push("expected a visible Storage clear button");
+  return issues;
 }
 
 async function runSweep(connection, options) {
@@ -315,8 +570,34 @@ async function runSweep(connection, options) {
       }
       for (const issue of audit.issues)
         failures.push(`${width}px ${tab}: ${issue}`);
+      if (options.tagOpacity && tab === "Tags") {
+        const opacity = await evaluate(
+          connection,
+          `JSON.stringify((${auditTagOpacity.toString()})(document.querySelector('.rss-dashboard-settings-tab-content')))`,
+        );
+        for (const issue of JSON.parse(opacity.value)) {
+          failures.push(`${width}px ${tab}: ${issue}`);
+        }
+      }
       for (const note of audit.truncations) {
         truncationNotes.add(`${width}px ${tab}: ${note}`);
+      }
+    }
+
+    if (!options.mobile) {
+      checks += 1;
+      const storageTab = await clickTab(connection, "Storage");
+      if (storageTab.value === "missing") {
+        failures.push(`${width}px Storage: no tab button`);
+      } else {
+        await delay(350);
+        const audit = await evaluate(
+          connection,
+          `JSON.stringify((${auditSettingsClearButtons.toString()})(document.querySelector('.rss-dashboard-settings-tab-content')))`,
+        );
+        for (const issue of JSON.parse(audit.value)) {
+          failures.push(`${width}px Storage: ${issue}`);
+        }
       }
     }
   }
@@ -334,14 +615,15 @@ async function main() {
   const port = options.port ?? readDevToolsActivePort(options.profile);
   const pages = await pageTargetsOn(HOST, port);
 
-  const connection = options.mobile
+  const connections = options.mobile
     ? await prepareMobileSettings(pages, options)
     : await (async () => {
         const page = settingsWindow(pages, options.expectVault);
         const opened = connect(page.webSocketDebuggerUrl);
         await opened.opened;
-        return opened;
+        return { connection: opened, mobileConnection: null };
       })();
+  const { connection, mobileConnection } = connections;
 
   let sweep;
   try {
@@ -350,7 +632,7 @@ async function main() {
     if (options.mobile) {
       try {
         await evaluate(
-          connection,
+          mobileConnection,
           "(() => { window.app.emulateMobile(false); return 'desktop'; })()",
         );
       } catch {
@@ -359,6 +641,8 @@ async function main() {
       }
     }
     connection.close();
+    if (mobileConnection && mobileConnection !== connection)
+      mobileConnection.close();
   }
 
   for (const note of sweep.truncationNotes) {
@@ -376,11 +660,16 @@ async function main() {
   return 0;
 }
 
-main()
-  .then((code) => {
-    process.exitCode = code;
-  })
-  .catch((error) => {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 1;
-  });
+if (
+  process.argv[1] &&
+  pathToFileURL(process.argv[1]).href === import.meta.url
+) {
+  main()
+    .then((code) => {
+      process.exitCode = code;
+    })
+    .catch((error) => {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 1;
+    });
+}

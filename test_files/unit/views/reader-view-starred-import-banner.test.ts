@@ -200,6 +200,7 @@ describe("ReaderView starred-import cached-preview banner", () => {
       item.link,
       undefined,
       10,
+      { includeArticleReferencesAndCredits: true },
     );
 
     const readingContainer = (
@@ -243,6 +244,7 @@ describe("ReaderView starred-import cached-preview banner", () => {
       item.link,
       undefined,
       10,
+      { includeArticleReferencesAndCredits: true },
     );
     expect(item.content).toBe("<p>Full fetched article body.</p>");
     expect(item.starredImportContentState).toBeUndefined();

@@ -36,10 +36,11 @@ A claim lapses, and a maintainer may release the issue, when there's no PR withi
 
 ### Prerequisites
 
-- **Node.js 22** — Required for all development and CI.
+- **Node.js 24.15.0 or newer within the 24.x line, or Node.js 26.x** — Required for development and CI. The plugin runs inside Obsidian's bundled Electron runtime; this Node requirement applies to repository tooling, while plugin runtime compatibility follows the minimum Obsidian version in `manifest.json`.
   - If you use `nvm` (Mac/Linux): `nvm use` (reads `.nvmrc`)
-  - If you use `nvm-windows` (Windows): `nvm use 22`
-  - Check your version: `node --version` (should be v22.x.x)
+  - If you use `nvm-windows` (Windows): `nvm use 24`
+  - Check your version: `node --version` (should be v24.x.x or v26.x.x)
+- **Python 3.8 or later** — Required by the pre-commit formatter `git-format-staged`. On Windows, Python is not usually installed by default; make sure `python` is available on `PATH` before committing. Check with `python --version`.
 
 ### Clone & Install
 
@@ -56,16 +57,26 @@ Use `npm ci` (clean install) instead of `npm install` to ensure locked dependenc
 
 `npm ci` points Git at the hooks in `.githooks/` (rerun `npm run hooks:install` if they stop running). They keep commits fast and pushes thorough:
 
-| Hook         | Runs                                                                                                                                                                        | Typical time                                    |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| `pre-commit` | Prettier on the staged files (`lint-staged`), `check:compliance`, then ESLint on the staged files only and the unit tests related to them (`scripts/run-staged-checks.mjs`) | seconds for prose, under a minute for most code |
-| `pre-push`   | Prints that full checks run in GitHub Actions and exits without running them locally                                                                                        | under a second                                  |
+| Hook         | Runs                                                                                                                                                                                                                                                                       | Typical time                                    |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `pre-commit` | Prettier on staged file contents (`git-format-staged` preserves unstaged edits), `check:compliance:local` (intentionally omits the network-dependent npm audit), then ESLint on the staged files only and the unit tests related to them (`scripts/run-staged-checks.mjs`) | seconds for prose, under a minute for most code |
+| `pre-push`   | Prints that full checks run in GitHub Actions and exits without running them locally                                                                                                                                                                                       | under a second                                  |
 
 The pre-commit hook runs the full unit suite instead when you stage a change that can affect every test: `vitest.config.mjs`, `package.json` or `package-lock.json`, a `tsconfig.json`, the Obsidian stub in `test_files/stubs/`, the shared test setup, or a non-TypeScript file under `test_files/` such as a fixture.
 
 Staged-file linting uses ESLint's cache in `node_modules/.cache/eslint/`. Type-aware rules can report a new problem in a file you didn't touch when you change a type it depends on; GitHub Actions runs the uncached full lint and build on pull requests and pushes to `dev` or `master`.
 
-The staged-checks step prints one line per passing step and the full output only for a failing one; set `PRECOMMIT_VERBOSE=1` to stream everything. Set `SKIP_GIT_HOOKS=1` to bypass the pre-commit hook. The pre-push hook is informational and does not block pushes; GitHub Actions runs full validation on pull requests and pushes to `dev` or `master`.
+Staged checks report elapsed time and the Vitest file count. If a step fails, open the full log at the path printed by the hook. Set `PRECOMMIT_VERBOSE=1` to stream everything. Set `SKIP_GIT_HOOKS=1` to bypass the pre-commit hook. The pre-commit hook omits npm audit because the audit requires network access. `check:compliance`, `build:validated`, and CI run the strict audit. The pre-push hook prints where to find full validation. GitHub Actions runs it on pull requests and pushes to `dev` or `master`.
+
+To compare test selection costs, time the commands from the same checkout using
+the paths passed to related mode. Compare elapsed time and the reported test
+file counts before changing hook selection. On Windows PowerShell:
+
+```powershell
+$relatedPaths = @('src/utils/tag-colors.ts') # Use the paths under investigation.
+Measure-Command { npm exec -- vitest related --run --passWithNoTests --config vitest.config.mjs --reporter=dot @relatedPaths | Out-Host }
+Measure-Command { npm run test:unit -- --reporter=dot | Out-Host }
+```
 
 ### Local Development
 
@@ -203,6 +214,7 @@ npx tsc -noEmit               # Type check without emitting files
 npm run check:platform        # Platform compatibility check
 npm run check:important       # CSS !important declarations check
 npm run check:icons           # Every icon id in src is carried by the test stub
+npm run check:node-modules    # No nested node_modules/node_modules (a second jsdom)
 npm run check:test-types      # Type check the tests against the Obsidian stub
 npm run check:doc-links       # Relative links in Markdown resolve
 npm run format:check          # Prettier formatting of the whole repository
@@ -379,7 +391,7 @@ git checkout dev && git checkout -b release/2.3.0
 
 ### Step 3 — Bump Version
 
-Run `npm run check:release-ready -- 2.3.0-beta.1` first. For a Beta it skips the changelog-finalization and plan-archiving checks (entries stay under `Unreleased` until the stable cut) and adds the two `npm audit --audit-level=high` runs the release workflow performs after the tag.
+Run `npm run check:release-ready -- 2.3.0-beta.1` first. For a Beta it skips changelog finalization and plan archiving (fragments stay active until the stable cut) and adds the two `npm audit --audit-level=high` runs the release workflow performs after the tag.
 
 Before tagging, bump the version with `npm version` to keep `package.json`, `package-lock.json`, `manifest.json`, and `versions.json` in sync:
 
@@ -444,7 +456,7 @@ When `dev` needs to take work meant for a later release (for example, a refactor
 
 ### Step 6 — Ship Stable
 
-Before running the commands below, finalize the changelog per [release-notes-workflow.md](docs/development/release-notes-workflow.md) and work through the [pre-release checklist](docs/development/pre-release-checklist.md) — including renaming `CHANGELOG.md`'s `## Unreleased` heading to the release version and adding the release line's curated What's New note under `src/release-notes/notes/`. Neither is part of the version-bump commit below.
+Before running the commands below, compile the active changelog fragments with `npm run changelog:compile -- <version>`, review the generated version section in `CHANGELOG.md`, and work through the [pre-release checklist](docs/development/pre-release-checklist.md). The compiler removes the old `Unreleased` section and archives consumed fragments. Add the release line's curated What's New note under `src/release-notes/notes/`. Neither is part of the version-bump commit below.
 
 Then confirm that release prep is actually complete:
 
@@ -452,7 +464,7 @@ Then confirm that release prep is actually complete:
 npm run check:release-ready -- 2.3.0
 ```
 
-This verifies the pieces that must exist _before_ the bump: the changelog heading has been renamed and nothing is left under `Unreleased`, `docs/releases/2.3.0.md` exists, the release line has a curated What's New note, `versions.json` does not already list the target version (which would make the bump a partial no-op), the working tree is clean, and no release-bound plan is still sitting in `docs/archive/plans/unreleased/`. Pass the version you are about to ship — the repo is still on the previous version at this point, so the check cannot infer it.
+This verifies the pieces that must exist _before_ the bump: the changelog heading exists, no active fragments remain, `docs/releases/2.3.0.md` exists, the release line has a curated What's New note, `versions.json` does not already list the target version (which would make the bump a partial no-op), the working tree is clean, and no release-bound plan is still sitting in `docs/archive/plans/unreleased/`. Pass the version you are about to ship — the repo is still on the previous version at this point, so the check cannot infer it.
 
 When confident, bump from the release branch:
 
@@ -525,7 +537,7 @@ Publishing the release is not enough. The community directory reads `manifest.js
 4. Check the community page: the new version is current, the scorecard no longer lists a build-verification failure, and the install button works. A build failure that survives the release tag usually means the default branch still carries the old scripts.
 5. Merge `master` back into `dev` through a PR so `dev` carries the release history and version:
    - If `dev` has not moved on, a plain merge is enough.
-   - If `dev` has diverged (for example after a refactor), a real merge conflicts in unrelated code. Use `git merge -s ours origin/master` to record the history without changing `dev`'s tree, then add one commit that brings over only the version files (`manifest.json`, `package.json`, `package-lock.json`, `versions.json`), the new changelog sections (remove from `## Unreleased` any bullet that shipped), and `docs/releases/x.x.x.md`. Fix relative doc links for `dev`'s layout and run `npm run check:doc-links`.
+   - If `dev` has diverged (for example after a refactor), a real merge conflicts in unrelated code. Use `git merge -s ours origin/master` to record the history without changing `dev`'s tree, then add one commit that brings over only the version files (`manifest.json`, `package.json`, `package-lock.json`, `versions.json`), the generated changelog section and archived release fragments, and `docs/releases/x.x.x.md`. Fix relative doc links for `dev`'s layout and run `npm run check:doc-links`.
 6. Only then announce the release publicly and delete the release branch.
 
 Dependabot's security PRs now open against the default branch (`master`). Do not merge them there; retarget them to `dev` or close them.

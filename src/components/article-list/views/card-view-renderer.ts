@@ -80,7 +80,7 @@ function createCard(
   ctx: CardViewContext,
   hasTags: boolean,
 ): HTMLElement {
-  return container.createDiv({
+  const card = container.createDiv({
     cls:
       "rss-dashboard-article-card" +
       (hasTags ? " rss-dashboard-article-card--has-tags" : "") +
@@ -100,6 +100,34 @@ function createCard(
       "data-feed-url": article.feedUrl,
     },
   });
+  const updateFocusVisibleState = (target: EventTarget | null): void => {
+    // Focus events can cross the main-window/popout boundary, so constructor
+    // identity is not reliable even when the target is inside this card.
+    const isElementTarget = (
+      candidate: EventTarget | null,
+    ): candidate is Element =>
+      candidate !== null &&
+      typeof candidate === "object" &&
+      "nodeType" in candidate &&
+      candidate.nodeType === 1 &&
+      "matches" in candidate &&
+      typeof candidate.matches === "function";
+    const hasVisibleFocus =
+      isElementTarget(target) &&
+      card.contains(target) &&
+      target.matches(":focus-visible");
+    card.classList.toggle(
+      "rss-dashboard-article-card--focus-visible",
+      hasVisibleFocus,
+    );
+  };
+  card.addEventListener("focusin", (event) =>
+    updateFocusVisibleState(event.target),
+  );
+  card.addEventListener("focusout", (event) =>
+    updateFocusVisibleState(event.relatedTarget),
+  );
+  return card;
 }
 
 function createOpenButton(card: HTMLElement, article: FeedItem): HTMLElement {

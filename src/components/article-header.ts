@@ -6,11 +6,15 @@ import {
   FilterChangeEvent,
   takePendingFilterMenuOpener,
 } from "./article-filter-menu";
-import { ArticleHeaderMenu } from "./article-header-menu";
+import {
+  ArticleHeaderMenu,
+  type ArticleMenuSearchControl,
+} from "./article-header-menu";
 import { COVER_IMAGE_FETCH_ICON } from "./article-list/utils/cover-image-action";
 import type { FetchAllCoversState } from "./article-list/utils/cover-image-bulk";
 import { renderHeaderFeedIcon } from "./article-list/utils/feed-icon";
 import { createIconButton } from "../utils/icon-button";
+import type { ArticleSearchScope } from "../utils/article-search";
 
 const FETCH_ALL_COVERS_LABELS: Record<FetchAllCoversState, string> = {
   idle: "Fetch cover images for all cards on this page",
@@ -26,12 +30,23 @@ interface ArticleHeaderMenuController {
   destroy(): void;
   render(parent: HTMLElement): void;
   setSearchQuery(query: string): void;
+  setSearchScope(scope: ArticleSearchScope): void;
+  setSearchDraft(query: string, scope: ArticleSearchScope): void;
+  setSearchFeedback(message: string | null): void;
   focusSearch(): Promise<boolean>;
+  focusSearchControl(control: ArticleMenuSearchControl): Promise<boolean>;
 }
 
 export interface ArticleHeaderCallbacks {
   onToggleSidebar: () => void;
   onSearch: (query: string) => void;
+  onSearchSubmit?: () => void;
+  onExplainSearch?: (
+    query: string,
+    scope: ArticleSearchScope,
+    opener: HTMLButtonElement,
+  ) => void;
+  onSearchScopeChange?: (scope: ArticleSearchScope) => void;
   onSortChange: (value: "newest" | "oldest") => void;
   onGroupChange: (value: ArticleGroupByOption) => void;
   onFilterChange: (event: FilterChangeEvent) => void;
@@ -40,7 +55,8 @@ export interface ArticleHeaderCallbacks {
   onRefreshFeeds: () => Promise<void>;
   onMarkAllAsRead: () => void;
   onMarkAllAsUnread: () => void;
-  onShowShortcuts: () => void;
+  onSelectArticles?: () => void;
+  showSelectArticles?: boolean;
   /** Starts the fetch-all-covers run, or cancels the one in progress (#1702). */
   onFetchAllCovers?: () => void;
   /** The state the fetch-all-covers button opens in. */
@@ -70,6 +86,8 @@ export class ArticleHeader {
   private headerTitleEl: HTMLElement | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private articleSearchQuery: string = "";
+  private articleSearchScope: ArticleSearchScope = "page";
+  private articleSearchFeedback: string | null = null;
   private headerMenu: ArticleHeaderMenuController | null = null;
   private filterMenu: ArticleFilterMenu | null = null;
   private fetchAllCoversBtn: HTMLButtonElement | null = null;
@@ -233,8 +251,15 @@ export class ArticleHeader {
       this.articleSearchQuery,
       {
         onSearch: (query) => {
-          this.setSearchQuery(query);
+          this.articleSearchQuery = query;
           this.callbacks.onSearch(query);
+        },
+        onSearchSubmit: () => this.callbacks.onSearchSubmit?.(),
+        onExplainSearch: (query, scope, opener) =>
+          this.callbacks.onExplainSearch?.(query, scope, opener),
+        onSearchScopeChange: (scope) => {
+          this.articleSearchScope = scope;
+          this.callbacks.onSearchScopeChange?.(scope);
         },
         onSortChange: (value) => this.callbacks.onSortChange(value),
         onGroupChange: (value) => this.callbacks.onGroupChange(value),
@@ -244,8 +269,11 @@ export class ArticleHeader {
         onRefreshFeeds: () => this.callbacks.onRefreshFeeds(),
         onMarkAllAsRead: () => this.callbacks.onMarkAllAsRead(),
         onMarkAllAsUnread: () => this.callbacks.onMarkAllAsUnread(),
-        onShowShortcuts: () => this.callbacks.onShowShortcuts(),
+        onSelectArticles: () => this.callbacks.onSelectArticles?.(),
+        showSelectArticles: this.callbacks.showSelectArticles,
       },
+      this.articleSearchScope,
+      this.articleSearchFeedback,
     );
     this.headerMenu.render(rightSection);
   }
@@ -332,6 +360,18 @@ export class ArticleHeader {
   }
 
   /**
+   * Focuses one of the search controls once the rebuilt menu can accept focus,
+   * and reveals the options on the way (#1977).
+   */
+  public focusMenuSearchControl(
+    control: ArticleMenuSearchControl,
+  ): Promise<boolean> {
+    return (
+      this.headerMenu?.focusSearchControl(control) ?? Promise.resolve(false)
+    );
+  }
+
+  /**
    * Sets the search this list is showing and pushes it into the search box.
    * The dashboard rebuilds the list on every render, so it restores the query
    * a previous list held through this method (#1465).
@@ -339,6 +379,22 @@ export class ArticleHeader {
   public setSearchQuery(query: string): void {
     this.articleSearchQuery = query;
     this.headerMenu?.setSearchQuery(query);
+  }
+
+  public setSearchScope(scope: ArticleSearchScope): void {
+    this.articleSearchScope = scope;
+    this.headerMenu?.setSearchScope(scope);
+  }
+
+  public setSearchDraft(query: string, scope: ArticleSearchScope): void {
+    this.articleSearchQuery = query;
+    this.articleSearchScope = scope;
+    this.headerMenu?.setSearchDraft(query, scope);
+  }
+
+  public setSearchFeedback(message: string | null): void {
+    this.articleSearchFeedback = message;
+    this.headerMenu?.setSearchFeedback(message);
   }
 
   public updateFilterBadge(btn?: HTMLElement): void {

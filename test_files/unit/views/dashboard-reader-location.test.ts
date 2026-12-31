@@ -297,7 +297,7 @@ describe("Dashboard reader location", () => {
     );
   });
 
-  it("opens article clicks in the main split when readerViewLocation is main", async () => {
+  it("opens article clicks in a main split when readerViewLocation is main", async () => {
     const settings = cloneSettings();
     const feed = makeFeed("https://example.com/feed", [{}]);
     settings.feeds = [feed];
@@ -324,6 +324,85 @@ describe("Dashboard reader location", () => {
     expect(mainLeaf.view.displayItem).toHaveBeenCalledWith(feed.items[0], []);
     expect(mainLeaf.view.focusReaderView).toHaveBeenCalledTimes(1);
   }, 10000);
+
+  it("opens article clicks in a main tab when readerViewLocation is main-tab", async () => {
+    const settings = cloneSettings();
+    const feed = makeFeed("https://example.com/feed", [{}]);
+    settings.feeds = [feed];
+    settings.readerViewLocation = "main-tab";
+    const mainLeaf = createReaderLeaf(new App(), "main");
+    const { view, dashboardLeaf } = await createDashboardView(settings, {
+      getLeavesOfType: vi.fn(() => []),
+      getLeaf: vi.fn(() => mainLeaf),
+      getLeftLeaf: vi.fn(),
+      getRightLeaf: vi.fn(),
+      revealLeaf: vi.fn(async () => {}),
+    });
+
+    await view.handleArticleClick(feed.items[0]);
+
+    expect(
+      view.app.workspace.getLeaf as ReturnType<typeof vi.fn>,
+    ).toHaveBeenCalledWith("tab");
+    expect(mainLeaf.setViewState).toHaveBeenCalledWith({
+      type: "rss-reader-view",
+      active: true,
+    });
+    expect(mainLeaf.view.setReturnLeaf).toHaveBeenCalledWith(dashboardLeaf);
+    expect(mainLeaf.view.displayItem).toHaveBeenCalledWith(feed.items[0], []);
+  });
+
+  it("reuses a Reader leaf in the main workspace for the main-tab location", async () => {
+    const settings = cloneSettings();
+    const feed = makeFeed("https://example.com/feed", [{}]);
+    settings.feeds = [feed];
+    settings.readerViewLocation = "main-tab";
+    const rootSplit = { id: "root" };
+    const existingLeaf = createReaderLeaf(new App(), "existing", rootSplit);
+    const { view } = await createDashboardView(settings, {
+      rootSplit,
+      getLeavesOfType: vi.fn(() => [existingLeaf]),
+      getLeaf: vi.fn(),
+      getLeftLeaf: vi.fn(),
+      getRightLeaf: vi.fn(),
+      revealLeaf: vi.fn(async () => {}),
+    });
+
+    await view.handleArticleClick(feed.items[0]);
+
+    expect(
+      view.app.workspace.getLeaf as ReturnType<typeof vi.fn>,
+    ).not.toHaveBeenCalled();
+    expect(existingLeaf.view.displayItem).toHaveBeenCalledWith(
+      feed.items[0],
+      [],
+    );
+  });
+
+  it("does not reuse a Reader leaf in a sidebar for the main-tab location", async () => {
+    const settings = cloneSettings();
+    const feed = makeFeed("https://example.com/feed", [{}]);
+    settings.feeds = [feed];
+    settings.readerViewLocation = "main-tab";
+    const rootSplit = { id: "root" };
+    const sidebarSplit = { id: "right" };
+    const sidebarLeaf = createReaderLeaf(new App(), "sidebar", sidebarSplit);
+    const mainLeaf = createReaderLeaf(new App(), "main", rootSplit);
+    const { view } = await createDashboardView(settings, {
+      rootSplit,
+      getLeavesOfType: vi.fn(() => [sidebarLeaf]),
+      getLeaf: vi.fn(() => mainLeaf),
+      getLeftLeaf: vi.fn(),
+      getRightLeaf: vi.fn(),
+      revealLeaf: vi.fn(async () => {}),
+    });
+
+    await view.handleArticleClick(feed.items[0]);
+
+    expect(view.app.workspace.getLeaf).toHaveBeenCalledWith("tab");
+    expect(sidebarLeaf.view.displayItem).not.toHaveBeenCalled();
+    expect(mainLeaf.view.displayItem).toHaveBeenCalledWith(feed.items[0], []);
+  });
 
   it("relocks the selected card after split open in card view", async () => {
     const settings = cloneSettings();

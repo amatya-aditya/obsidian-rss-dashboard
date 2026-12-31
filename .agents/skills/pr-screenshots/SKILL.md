@@ -29,6 +29,15 @@ on each side. Use the slug as the case label.
 writes `No screenshots: <reason>.` instead. Capturing is a deliberate standalone
 run, below.
 
+Before reuse, read the adjacent `manifest.json`. Confirm that each filename is
+listed, its scenario and before/after state match the case, and its tested
+commit/build is representative of the current PR candidate. If code changed
+after capture, the manifest is missing, or provenance does not match, omit the
+pair and have the `pr` skill give the reason; do not present stale images as
+current evidence. A manifest records the tested commit SHA and build identity,
+Obsidian version, disposable vault profile (not a personal path), viewport,
+theme, scenario/state, and capture filenames.
+
 ## 2. Capture (only when you have none)
 
 - **Same viewport and state** for before and after. GitHub vertically centres a

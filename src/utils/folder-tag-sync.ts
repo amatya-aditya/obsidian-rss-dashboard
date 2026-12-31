@@ -35,8 +35,13 @@ export function syncFolderAutoTagsOnItem(
   }
 
   const existingNames = new Set(tags.map((tag) => tag.name.toLowerCase()));
+  const excludedNames = new Set(
+    (item.autoTagExceptions ?? []).map((name) => name.toLowerCase()),
+  );
   const tagsToAdd = newFolderTags.filter(
-    (tag) => !existingNames.has(tag.name.toLowerCase()),
+    (tag) =>
+      !existingNames.has(tag.name.toLowerCase()) &&
+      !excludedNames.has(tag.name.toLowerCase()),
   );
   if (tagsToAdd.length > 0) {
     tags = [...tags, ...tagsToAdd];

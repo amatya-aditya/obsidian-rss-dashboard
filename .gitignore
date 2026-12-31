@@ -19,6 +19,7 @@ tsconfig.tsbuildinfo
 # working copy made by `npm run fixture:vault` is not
 !test_files/fixture-vault/**/data.json
 .fixture-vault/
+/fixture-server.log
 
 # build artifacts
 release/

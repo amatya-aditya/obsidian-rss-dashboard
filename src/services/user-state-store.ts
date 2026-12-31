@@ -10,11 +10,12 @@ import {
   comparableSnapshotJson,
   withSyncNonce,
 } from "./storage-json";
-import { replaceFileWithTemp } from "../utils/file-replace";
+import { replaceFileWithTemp, writeVerifiedTemp } from "../utils/file-replace";
 import {
   UserStateJournal,
   foldUserStateJournalRecords,
   maxCheckpointSequence,
+  type SavedArticleStates,
   type UserStateJournalChange,
 } from "./user-state-journal";
 
@@ -28,6 +29,8 @@ import {
  * device's pending records (#1380).
  */
 const USER_STATE_KEY_VERSION = 5;
+/** First version whose files carry `checkpointByDevice` (#1380). */
+const PER_DEVICE_CHECKPOINT_VERSION = 5;
 const USER_STATE_QUALIFIED_VERSION = 2;
 const USER_STATE_GC_HORIZON_MS = 90 * 24 * 60 * 60 * 1000;
 
@@ -48,10 +51,32 @@ function applyPersistedState(item: FeedItem, state: ArticleUserState): void {
   item.read = state.read ?? false;
   item.starred = state.starred ?? false;
   item.tags = state.tags ? cloneJson(state.tags) : [];
+  if (state.autoTagExceptions) {
+    item.autoTagExceptions = [...state.autoTagExceptions];
+  } else {
+    delete item.autoTagExceptions;
+  }
   item.saved = state.saved ?? false;
+  if (state.autoReadRuleIds) {
+    item.autoReadRuleIds = [...state.autoReadRuleIds];
+  } else {
+    delete item.autoReadRuleIds;
+  }
   if (state.savedFilePath) item.savedFilePath = state.savedFilePath;
   if (state.playbackProgress)
     item.playbackProgress = cloneJson(state.playbackProgress);
+}
+
+function hasArticleStateSignal(item: FeedItem): boolean {
+  return Boolean(
+    item.read ||
+    item.starred ||
+    item.tags?.length ||
+    item.autoTagExceptions?.length ||
+    item.saved ||
+    item.autoReadRuleIds?.length ||
+    item.playbackProgress,
+  );
 }
 
 function storageLog(_message: string, _details?: unknown): void {}
@@ -132,12 +157,21 @@ export class UserStateStore {
   private app: App;
   private journal: UserStateJournal | null = null;
   /**
-   * This device's checkpoint the current load replayed over, waiting for the
+   * The states and checkpoints the current load replayed over, waiting for the
    * load to finish so the write gate is open again. The load holds the gate
    * closed while it hydrates, so `truncateJournal` would skip the work if it
    * ran there (#1520).
    */
-  private pendingLoadTruncationCheckpoint = 0;
+  private pendingLoadTruncation: SavedArticleStates | null = null;
+  /**
+   * Highest sequence per device that the last load replayed into the loaded
+   * articles, or null when no load replayed the journal. A save folds another
+   * device's records only up to it: a later one is not in memory yet, so the
+   * save would write this device's older values over it (#2129).
+   */
+  private replayedThroughByDevice: Record<string, number> | null = null;
+  /** Settles once every save requested so far has finished (#2091). */
+  private saveChain: Promise<void> = Promise.resolve();
   /** Configured by the settings store, which owns the one write gate. */
   private isPersistenceSuppressed!: () => boolean;
   private getStorageMode!: () => RssDashboardSettings["storageMode"];
@@ -216,7 +250,8 @@ export class UserStateStore {
    * with none, and reports whether `user-state.json` was loaded.
    */
   public async applyToFeeds(settings: RssDashboardSettings): Promise<boolean> {
-    this.pendingLoadTruncationCheckpoint = 0;
+    this.pendingLoadTruncation = null;
+    this.replayedThroughByDevice = null;
     this.restoredUserStateKeys.clear();
     const userStateResult = await this.readUserState(settings);
     this.recordUserStateHealth(userStateResult.status);
@@ -291,15 +326,25 @@ export class UserStateStore {
       checkpointByDevice[this.journal.deviceId] ?? 0,
     );
     const records = await this.journal.read();
-    if (!replay) return;
-    foldUserStateJournalRecords(states, records, checkpointByDevice);
-    // This load read the snapshot back with its checkpoint intact, so this
-    // device's records that checkpoint covers are no longer the only copy. The
-    // load holds the write gate closed until it finishes, though, so hand the
-    // truncation to `completeLoad` for once the gate reopens (#1520). A foreign
-    // device's checkpoint never bounds this device's journal (#1380).
-    this.pendingLoadTruncationCheckpoint =
-      checkpointByDevice[this.journal.deviceId] ?? 0;
+    if (!replay) {
+      this.replayedThroughByDevice = {};
+      return;
+    }
+    const replayedThroughByDevice = foldUserStateJournalRecords(
+      states,
+      records,
+      checkpointByDevice,
+    );
+    // This load read the snapshot back with its checkpoints intact, so the
+    // records they cover are no longer the only copy. Records replayed just now
+    // are not covered until a save writes them (#2129). The load holds the write
+    // gate closed until it finishes, though, so hand the truncation to
+    // `completeLoad` for once the gate reopens (#1520).
+    this.pendingLoadTruncation = {
+      states: snapshot?.states ?? {},
+      checkpointByDevice,
+    };
+    this.replayedThroughByDevice = replayedThroughByDevice;
   }
 
   /**
@@ -307,20 +352,22 @@ export class UserStateStore {
    * reopened: drops the records the snapshot read at the start of the load
    * already covers. A load that failed, unreadable vault metadata, and the 3.0
    * read-only cutoff all leave the gate closed, so nothing is dropped then; the
-   * remembered checkpoint is cleared either way (#1520).
+   * remembered checkpoints are cleared either way (#1520).
    */
   public async completeLoad(): Promise<void> {
-    const checkpointSequence = this.pendingLoadTruncationCheckpoint;
-    this.pendingLoadTruncationCheckpoint = 0;
-    await this.truncateJournal(checkpointSequence);
+    const loaded = this.pendingLoadTruncation;
+    this.pendingLoadTruncation = null;
+    if (loaded) await this.truncateJournal(loaded.checkpointByDevice, loaded);
   }
 
   /**
    * The per-device folded-sequence floor a snapshot records. A v5 snapshot
    * carries `checkpointByDevice` directly; a v3/v4 snapshot has only the legacy
-   * global `checkpointSequence`, which is treated as this device's own
-   * checkpoint (the journal is device-local, so that was the only device it
-   * tracked) (#1380).
+   * global `checkpointSequence`, which is credited to the path-derived ID that
+   * this device's records carried at the time (#1380, #2126). Such a file may
+   * come from an older version on another device, which would lose its own later
+   * changes to every kept record. This device therefore counts as saved what it
+   * has already seen saved (#2191).
    */
   private resolvedCheckpointByDevice(
     snapshot: UserStateFile | null,
@@ -329,28 +376,34 @@ export class UserStateStore {
       return cloneJson(snapshot.checkpointByDevice);
     }
     const legacy = snapshot?.checkpointSequence ?? 0;
-    const deviceId = this.journal?.deviceId;
-    if (!legacy || !deviceId) return {};
-    return { [deviceId]: legacy };
+    const deviceId = this.journal?.legacyCheckpointDeviceId;
+    const checkpoints: Record<string, number> = {};
+    if (legacy && deviceId) checkpoints[deviceId] = legacy;
+    const saved = this.journal?.savedSequence ?? 0;
+    if (
+      this.journal &&
+      snapshot &&
+      snapshot.version < PER_DEVICE_CHECKPOINT_VERSION &&
+      saved > 0
+    ) {
+      checkpoints[this.journal.deviceId] = saved;
+    }
+    return checkpoints;
   }
 
   /**
-   * This device's checkpoint that a previously-read snapshot held, or 0. Used by
-   * `save` to bound truncation by a checkpoint that survived on disk rather than
-   * the one being written right now (#1380).
+   * The per-device checkpoints a previously-read snapshot held, or none. Used by
+   * `save` to bound truncation by checkpoints that survived on disk rather than
+   * the ones being written right now (#1380).
    */
-  private checkpointReadBack(
+  private checkpointsReadBack(
     existing:
       | { status: "missing" }
       | { status: "unreadable" }
       | { status: "ok"; file: UserStateFile },
-  ): number {
-    if (existing.status !== "ok") return 0;
-    return (
-      this.resolvedCheckpointByDevice(existing.file)[
-        this.journal?.deviceId ?? ""
-      ] ?? 0
-    );
+  ): Record<string, number> {
+    if (existing.status !== "ok") return {};
+    return this.resolvedCheckpointByDevice(existing.file);
   }
 
   /**
@@ -489,9 +542,29 @@ export class UserStateStore {
     return { states, unattributed };
   }
 
-  public async save(
+  /**
+   * Merges the loaded article state into the snapshot. Saves run one at a
+   * time: they share one temporary file and each builds on the snapshot the
+   * save before it wrote, so an overlap could rename an empty file into place
+   * or drop a change (#2091). A failed save rejects for its own caller only.
+   */
+  public save(
     settings: RssDashboardSettings,
     options: UserStateSaveOptions = {},
+  ): Promise<void> {
+    const run = this.saveChain.then(() => this.saveSnapshot(settings, options));
+    this.saveChain = run.catch(() => undefined);
+    return run;
+  }
+
+  /** Resolves once every save requested so far has finished or failed. */
+  public settleSaves(): Promise<void> {
+    return this.saveChain;
+  }
+
+  private async saveSnapshot(
+    settings: RssDashboardSettings,
+    options: UserStateSaveOptions,
   ): Promise<void> {
     // `user-state.json` is a durable store that gets updated, not rebuilt: an
     // item absent from memory (a feed that failed to hydrate, whose shard
@@ -534,10 +607,15 @@ export class UserStateStore {
       ? new Set(this.restoredUserStateKeys)
       : this.restoredUserStateKeys;
 
+    // After a switch to v2, the journal can still hold saved records from an
+    // earlier use of v2. They carry only the fields that changed then, so with
+    // no file to complete them the loaded articles must win (#2191).
+    const isFirstSnapshotAfterSwitch =
+      existing.status === "missing" && this.replayedThroughByDevice === null;
     const currentFeedIds = this.mergeLoadedItems(
       settings,
       states,
-      Boolean(options.authoritativeLoadedState),
+      Boolean(options.authoritativeLoadedState) || isFirstSnapshotAfterSwitch,
       options.restoresArticlePresence ? stagedRestoredKeys : undefined,
     );
     // A stateless restored article can have an old timer but no entry in
@@ -601,10 +679,14 @@ export class UserStateStore {
     // Keep the records this checkpoint just folded in: a sync client can
     // replace the snapshot with an older copy right after the write, and the
     // journal is the only copy of that change until a later read shows the
-    // checkpoint on disk. Truncate through this device's checkpoint that the
-    // existing file already held before this write, never the one just written
-    // and never a foreign device's entry (#1380).
-    await this.truncateJournal(this.checkpointReadBack(existing));
+    // checkpoint on disk. Truncate through the per-device checkpoints that the
+    // existing file already held before this write, never the ones just written
+    // (#1380).
+    // What was just written still shows which kept records are outdated (#2191).
+    await this.truncateJournal(this.checkpointsReadBack(existing), {
+      states,
+      checkpointByDevice,
+    });
     this.restoredUserStateKeys = stagedRestoredKeys;
     settleRemovals();
     storageLog(
@@ -719,14 +801,7 @@ export class UserStateStore {
       }
     }
 
-    const hasSignal = Boolean(
-      item.read ||
-      item.starred ||
-      (item.tags && item.tags.length > 0) ||
-      item.saved ||
-      item.playbackProgress,
-    );
-    if (!hasSignal && !baseline) {
+    if (!hasArticleStateSignal(item) && !baseline) {
       return;
     }
 
@@ -734,8 +809,14 @@ export class UserStateStore {
       read: Boolean(item.read),
       starred: Boolean(item.starred),
       saved: Boolean(item.saved),
+      ...(item.autoReadRuleIds
+        ? { autoReadRuleIds: [...item.autoReadRuleIds] }
+        : {}),
     };
     if (item.tags && item.tags.length > 0) state.tags = cloneJson(item.tags);
+    if (item.autoTagExceptions && item.autoTagExceptions.length > 0) {
+      state.autoTagExceptions = [...item.autoTagExceptions];
+    }
     if (item.savedFilePath) state.savedFilePath = item.savedFilePath;
     if (item.playbackProgress)
       state.playbackProgress = cloneJson(item.playbackProgress);
@@ -914,7 +995,16 @@ export class UserStateStore {
     this.journal.ensureSequenceFloor(
       checkpointByDevice[this.journal.deviceId] ?? 0,
     );
-    const records = await this.journal.read();
+    // Another device's record that arrived after the load stays in the journal
+    // for the next load to replay (#2129).
+    const { deviceId } = this.journal;
+    const replayedThrough = this.replayedThroughByDevice;
+    const records = (await this.journal.read()).filter(
+      (record) =>
+        !replayedThrough ||
+        record.deviceId === deviceId ||
+        record.seq <= (replayedThrough[record.deviceId] ?? 0),
+    );
     // The checkpoint covers exactly the records read here and folded below.
     // An append that lands after this read gets a higher sequence and replays
     // next time instead of being truncated unseen (#1387).
@@ -922,19 +1012,21 @@ export class UserStateStore {
   }
 
   /**
-   * Drops the records a checkpoint that survived on disk already covers. Callers
-   * pass this device's checkpoint read back from the snapshot, never one just
+   * Drops the records that checkpoints on disk already cover. Callers pass the
+   * per-device checkpoints read back from the snapshot, never ones just
    * written, so the journal stays the only copy of a change until the shared
    * file has been seen holding it (#1380). A failure is logged, not surfaced:
    * leftover records are skipped by replay through the snapshot's checkpoint
    * (#1387).
    */
-  private async truncateJournal(checkpointSequence: number): Promise<void> {
+  private async truncateJournal(
+    checkpointByDevice: Readonly<Record<string, number>>,
+    saved: SavedArticleStates,
+  ): Promise<void> {
     if (!this.journal || this.getStorageMode() !== "vault-shards-v2") return;
-    if (checkpointSequence <= 0) return;
     if (this.isPersistenceSuppressed()) return;
     try {
-      await this.journal.truncateThrough(checkpointSequence);
+      await this.journal.dropCoveredRecords(checkpointByDevice, saved);
     } catch (error) {
       storageError(
         "Failed to truncate the user-state journal after checkpoint",
@@ -972,19 +1064,24 @@ export class UserStateStore {
   /**
    * Writes the snapshot to a sibling temporary file and renames it into place,
    * so a sync tool or crash never observes a partially written
-   * `user-state.json` (#1387).
+   * `user-state.json` (#1387). The old snapshot is only removed once the
+   * temporary file reads back whole (#2091).
    */
   private async writeUserStateAtomically(
     path: string,
     content: string,
   ): Promise<void> {
     const tempPath = `${path}.tmp`;
-    await this.app.vault.adapter.write(tempPath, content);
     try {
+      await writeVerifiedTemp(this.app.vault.adapter, tempPath, content);
       await replaceFileWithTemp(this.app.vault.adapter, tempPath, path);
     } catch (error) {
       try {
-        await this.app.vault.adapter.remove(tempPath);
+        // Once the old snapshot is gone the temporary file is the only copy,
+        // and the next read recovers from it.
+        if (await this.app.vault.adapter.exists(path)) {
+          await this.app.vault.adapter.remove(tempPath);
+        }
       } catch {
         // The failed write already left an artifact; a lingering temp file is
         // harmless and never read as the snapshot.

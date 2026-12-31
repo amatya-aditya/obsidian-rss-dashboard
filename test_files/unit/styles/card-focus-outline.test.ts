@@ -32,7 +32,7 @@ describe("Article card focus ring", () => {
 
   it("still outlines the card for keyboard focus", () => {
     expect(outlineSelectors()).toContain(
-      ".rss-dashboard-article-card:has(:focus-visible)",
+      ".rss-dashboard-article-card.rss-dashboard-article-card--focus-visible",
     );
   });
 });

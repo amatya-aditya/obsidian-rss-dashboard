@@ -336,6 +336,11 @@ export class FeedStorageRepository {
     await this.userState.completeLoad();
   }
 
+  /** Resolves once no requested `user-state.json` save is still running. */
+  public settleUserStateSaves(): Promise<void> {
+    return this.userState.settleSaves();
+  }
+
   /**
    * Finishes a settings load's article-state work once the write gate has
    * reopened, dropping the journal records the snapshot read during that load

@@ -2,20 +2,15 @@ import { App, setIcon, Setting } from "obsidian";
 import { AccessibleModal } from "../utils/accessible-modal";
 import { FeedMetadata } from "../types/discover-types";
 import { fetchFeedXml } from "../services/feed-parser";
-import { decodeHtmlEntities } from "../services/feed-parser/xml-parser/xml-html-utils";
-
-interface PreviewArticle {
-  title: string;
-  link: string;
-  description: string;
-  pubDate: string;
-  author?: string;
-  image?: string;
-}
+import {
+  parseFeedPreviewXml,
+  sanitizeFeedPreviewText,
+  type FeedPreviewArticle,
+} from "./feed-preview-parser";
 
 export class FeedPreviewModal extends AccessibleModal {
   private feed: FeedMetadata;
-  private articles: PreviewArticle[] = [];
+  private articles: FeedPreviewArticle[] = [];
   private isLoading = true;
   private error: string | null = null;
 
@@ -137,109 +132,12 @@ export class FeedPreviewModal extends AccessibleModal {
       .forEach((el) => el.remove());
   }
 
-  private getRssItemImage(item: Element, description: string): string {
-    const findChild = (tagName: string): Element | undefined =>
-      Array.from(item.children).find((el) => el.tagName === tagName);
-
-    const content = findChild("content:encoded")?.textContent || description;
-    const imgMatch = content.match(/<img[^>]+src=["']([^"']+)["'][^>]*>/i);
-    if (imgMatch?.[1]) return imgMatch[1];
-
-    // A media:content without medium or type is treated as an image.
-    const media = findChild("media:content");
-    let mediaUrl = "";
-    if (media) {
-      const medium = media.getAttribute("medium");
-      const type = media.getAttribute("type");
-      const isImage = medium
-        ? medium === "image"
-        : !type || type.startsWith("image/");
-      if (isImage) mediaUrl = media.getAttribute("url") || "";
-    }
-    if (mediaUrl) return mediaUrl;
-
-    const enclosure = item.querySelector(':scope > enclosure[type^="image"]');
-    return enclosure?.getAttribute("url") || "";
-  }
-
-  private parseAtomEntry(entry: Element): PreviewArticle {
-    const text = (selector: string): string =>
-      entry.querySelector(selector)?.textContent?.trim() || "";
-
-    const description = text("summary") || text("content");
-    return {
-      title: text("title"),
-      link: entry.querySelector("link")?.getAttribute("href") || "",
-      description: this.sanitizeText(description),
-      pubDate: text("published") || text("updated"),
-      author: text("author > name"),
-    };
-  }
-
-  private parseFeedXml(xmlString: string): PreviewArticle[] {
-    try {
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(xmlString, "text/xml");
-
-      const articles: PreviewArticle[] = [];
-
-      const channel = doc.querySelector("channel");
-      const rssItems = channel
-        ? Array.from(channel.children).filter(
-            (el) => el.tagName.toLowerCase() === "item",
-          )
-        : [];
-
-      if (rssItems.length > 0) {
-        rssItems.forEach((item, index) => {
-          if (index >= 10) return;
-
-          // Use direct children to avoid bleeding text from nested/malformed item markup.
-          const title =
-            item.querySelector(":scope > title")?.textContent?.trim() || "";
-          const link =
-            item.querySelector(":scope > link")?.textContent?.trim() || "";
-          const description =
-            item.querySelector(":scope > description")?.textContent?.trim() ||
-            "";
-          const pubDate =
-            item.querySelector(":scope > pubDate")?.textContent?.trim() || "";
-          const author =
-            item.querySelector(":scope > author")?.textContent?.trim() ||
-            item.querySelector(":scope > dc\\:creator")?.textContent?.trim() ||
-            "";
-
-          const image = this.getRssItemImage(item, description);
-
-          articles.push({
-            title,
-            link,
-            description: this.sanitizeText(description),
-            pubDate,
-            author,
-            image,
-          });
-        });
-      } else {
-        const entries = doc.querySelectorAll("entry");
-        entries.forEach((entry, index) => {
-          if (index >= 10) return;
-          articles.push(this.parseAtomEntry(entry));
-        });
-      }
-
-      return articles;
-    } catch {
-      return [];
-    }
+  private parseFeedXml(xmlString: string): FeedPreviewArticle[] {
+    return parseFeedPreviewXml(xmlString);
   }
 
   private sanitizeText(text: string): string {
-    if (!text) return "";
-
-    return decodeHtmlEntities(text.replace(/<[^>]*>/g, ""))
-      .replace(/\s+/g, " ")
-      .trim();
+    return sanitizeFeedPreviewText(text);
   }
 
   private renderError(): void {
@@ -284,7 +182,7 @@ export class FeedPreviewModal extends AccessibleModal {
 
   private renderArticleCard(
     container: HTMLElement,
-    article: PreviewArticle,
+    article: FeedPreviewArticle,
   ): void {
     const card = container.createDiv({ cls: "feed-preview-article-card" });
 

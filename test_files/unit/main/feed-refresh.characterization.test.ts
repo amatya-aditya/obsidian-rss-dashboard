@@ -637,9 +637,11 @@ describe("feed refresh: one feed or a batch", () => {
 
     expect(notices()).toEqual([
       "Refreshing Feed a...",
-      "Error refreshing  Timed out",
+      "Error refreshing  Timed out after 30 seconds",
     ]);
-    expect(storedFeed(harness, url("a"))?.lastFetchError).toBe("Timed out");
+    expect(storedFeed(harness, url("a"))?.lastFetchError).toBe(
+      "Timed out after 30 seconds",
+    );
   });
 });
 
@@ -796,7 +798,9 @@ describe("feed refresh: the batch", () => {
     await vi.advanceTimersByTimeAsync(FEED_REQUEST_TIMEOUT_MS);
     await done;
 
-    expect(storedFeed(harness, url("a"))?.lastFetchError).toBe("Timed out");
+    expect(storedFeed(harness, url("a"))?.lastFetchError).toBe(
+      "Timed out after 30 seconds",
+    );
     expect(notices()).toContain(
       `Feeds refreshed: 2 feeds (1 timed out)${RETRY_HINT}`,
     );

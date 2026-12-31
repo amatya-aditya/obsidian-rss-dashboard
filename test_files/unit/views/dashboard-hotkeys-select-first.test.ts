@@ -89,7 +89,7 @@ interface ViewInternals {
   selectedTags: string[];
   activeStatusFilters: Set<string>;
   activeTagFilters: Set<string>;
-  articleSearchQuery: string;
+  appliedArticleSearchQuery: string;
   allArticlesPage: number;
   unreadArticlesPage: number;
   feedPages: Record<string, number>;
@@ -392,7 +392,7 @@ describe("Dashboard backquote selects the first article of the scope (#1465)", (
   });
 
   it("selects the first card the active search leaves visible", () => {
-    internals.articleSearchQuery = "Article 3";
+    internals.appliedArticleSearchQuery = "Article 3";
     internals.unreadArticlesPage = 1;
 
     press();
@@ -402,7 +402,7 @@ describe("Dashboard backquote selects the first article of the scope (#1465)", (
   });
 
   it("leaves the key unhandled when the search hides every card", () => {
-    internals.articleSearchQuery = "no article matches this";
+    internals.appliedArticleSearchQuery = "no article matches this";
     internals.unreadArticlesPage = 1;
 
     const event = press();
@@ -412,7 +412,7 @@ describe("Dashboard backquote selects the first article of the scope (#1465)", (
   });
 
   it("leaves the key unhandled on a later page when the search hides page 1", () => {
-    internals.articleSearchQuery = "no article matches this";
+    internals.appliedArticleSearchQuery = "no article matches this";
     internals.unreadArticlesPage = 3;
     vi.mocked(view.render).mockClear();
 

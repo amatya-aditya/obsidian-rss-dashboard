@@ -64,6 +64,66 @@ plugin folder, reload the plugin, and launch with a debug port and a disposable
 `--user-data-dir` so the CDP route works). Real user data is touched only with
 the user's explicit go-ahead in chat and after a backup.
 
+### Obsidian fixture preflight
+
+Before UI implementation or the first Obsidian checklist item, identify the
+approved disposable vault and its isolated profile. Verify the profile can
+start and the target belongs to that vault.
+
+**Launch through the fixture preflight.** `doctor --launch` refreshes the
+disposable profile from the newest updater-managed archive already downloaded
+by Obsidian, starts the app, and reports the version loaded. If no updater
+archive exists, it proceeds with the profile archive or installer build and
+records the fallback/version discrepancy. Older-than-target builds warn and
+continue; the plugin's `minAppVersion` remains a hard floor:
+
+```sh
+npm run fixture:doctor -- --profile <dir> --vault <vault> --launch
+```
+
+A fresh profile opens at the vault picker. Open the approved disposable fixture
+over the profile-pinned CDP connection and stop unless IPC returns `true`:
+
+```sh
+printf '%s\n' 'const opened = window.electron.ipcRenderer.sendSync("vault-open", "<absolute fixture path>", false); if (opened !== true) throw new Error(`vault-open failed: ${String(opened)}`); opened;' | node scripts/obsidian-cdp.mjs --profile <dir> eval -
+```
+
+After that succeeds, include `--expect-vault <absolute fixture path>` on every
+CDP command:
+
+```sh
+node scripts/obsidian-cdp.mjs --profile <dir> --expect-vault <vault> --wait 10000 enable-plugin
+node scripts/obsidian-cdp.mjs --profile <dir> --expect-vault <vault> eval "Boolean(app.plugins.plugins['rss-dashboard'])"
+```
+
+A fresh profile starts in **Restricted mode** with community plugins off;
+`enable-plugin` turns them on, clicks the trust prompt if it appears, and waits
+for `rss-dashboard`. The guarded expression must then return `true` for the
+enabled plugin. After building
+and loading the branch under test, use the doctor's bundle comparison with
+`--vault <vault>` to confirm that the installed files match the build, then
+repeat the guarded expression after reload. If the disposable target is missing
+or has the wrong vault, report rendered evidence as pending with the failing
+step and continue with source checks.
+
+`doctor` must not fail before the checklist starts. It names the archive the
+profile will load, the `Loaded ... app` line in the profile's `obsidian.log`, the
+installer's build, and the plugin's `minAppVersion` floor. Quote the build it
+reports in the evidence — never `Obsidian.exe`'s `ProductVersion`, which is the
+installer's.
+
+**Set the canvas.** Window size is test input, not an accident: a drive that
+inherits the default can span two layout bands. Set it before the first
+layout-dependent row and record the line it prints:
+
+```sh
+node scripts/obsidian-cdp.mjs --profile <dir> viewport desktop
+```
+
+That prints `innerWidth x innerHeight @ devicePixelRatio` and the band. A row
+captured without it — or captured at a width on a breakpoint edge — is
+incomplete, and review cannot tell which layout it actually exercised.
+
 **Clean the window once the vault is open.** Run `prepare-vault` (see **Prepare
 the window** in `docs/development/fixture-vault.md`) to close the vault picker
 and the Settings window enabling plugins opens, and to collapse the side panes,
@@ -123,6 +183,16 @@ the afters. Save them outside the vault and outside tracked files, as
 `<repo>/.agent/test-evidence/<branch>/<NN>-<slug>-before.png` and
 `...-after.png` (`.agent/` is gitignored). When a before cannot exist (a brand
 new control with no prior state), take the after alone and say why.
+
+**Persisted-state changes.** When an item refreshes, migrates, or backfills a
+record that predates the branch build, verify the baseline is durable before
+switching builds. Under the base build, wait for the save or refresh to finish,
+record the feed and article IDs, reload, and confirm the same records remain in
+the active storage mode with their pre-change values. Then load the branch build
+without resetting the vault, perform the action, reload, and confirm those same
+IDs now have the expected values. If a record disappears or its identity
+changes, correct the seed setup and restart the item; a newly re-added record
+does not prove the stored-record transition.
 
 Frame the change, not the page. Scroll, expand (for example a textarea's
 `rows`), or crop until the exact lines or elements that changed are in view.

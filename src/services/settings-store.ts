@@ -651,7 +651,7 @@ export class SettingsStore {
         this.options.bindSettingsBackedServices();
       }
       this.settingsLoadFailed = true;
-      // Drop the checkpoint the failed load may have remembered without
+      // Drop the checkpoints the failed load may have remembered without
       // truncating anything: its gate is closed (#1520).
       await this.feedStorageRepository.completeUserStateLoad();
     } finally {
@@ -741,6 +741,10 @@ export class SettingsStore {
         this.touchedWatchedPaths.clear();
         this.externalChangeConfirmed = false;
         if (!confirmed) {
+          // A save still landing has already moved the own-write record, so
+          // comparing now would report this device's own write as a synced
+          // change (#2091).
+          await this.feedStorageRepository.settleUserStateSaves();
           const matches = await Promise.all(
             touched.map((path) =>
               this.ownWrites.matchesDisk(path, (file) =>
@@ -827,6 +831,10 @@ export class SettingsStore {
     // A save during a load stays suppressed by the closed write gate, as
     // before; the load's own follow-up save must not re-enter this guard.
     if (this.loadDepth > 0 || this.loadGate) return;
+    // The own-write record moves before a write lands, so comparing during
+    // this device's own save would mistake the old snapshot for a synced
+    // change and load it over newer state (#2091).
+    await this.feedStorageRepository.settleUserStateSaves();
     if (!(await this.hasUnseenUserStateChange())) return;
     // A save that ran the same check meanwhile already began the refresh.
     const running = this.runningUnseenChangeRefresh();
@@ -943,9 +951,7 @@ export class SettingsStore {
     keptGroups: Record<string, unknown>,
   ): Record<string, unknown> {
     const normalized = loadAndNormalizeSettings(
-      structuredClone({ ...file, ...keptGroups }) as unknown as Parameters<
-        typeof loadAndNormalizeSettings
-      >[0],
+      structuredClone({ ...file, ...keptGroups }),
     ) as unknown as Record<string, unknown>;
     return Object.fromEntries(
       Object.keys(keptGroups).map((group) => [group, normalized[group]]),

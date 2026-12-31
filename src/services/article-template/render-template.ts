@@ -1,12 +1,26 @@
-import { escapeYamlDoubleQuoted } from "../../utils/yaml-escape";
+import {
+  escapeYamlDoubleQuoted,
+  isInsideYamlDoubleQuotedScalar,
+} from "../../utils/yaml-escape";
 import { formatMoment, type ArticleTemplateValues } from "./template-values";
 import {
+  leadingFrontmatterRange,
   TEMPLATE_VARIABLES,
+  type LeadingFrontmatterRange,
   type TemplateVariableName,
 } from "./template-variables";
 
+/** A step whose substitutions escape when they land in quoted frontmatter. */
+interface QuotedYamlStep {
+  /**
+   * Escapes a substitution only where it lands inside a double-quoted YAML
+   * scalar in the template's leading frontmatter block (#2117).
+   */
+  readonly yamlEscapeQuoted?: boolean;
+}
+
 /** Fills one registry variable. */
-export interface VariableStep {
+export interface VariableStep extends QuotedYamlStep {
   readonly kind: "variable";
   readonly name: TemplateVariableName;
   /** Fills the variable with another value than its own. */
@@ -25,9 +39,9 @@ export interface VariableStep {
 export type TemplateStep =
   | VariableStep
   /** Fills `{{date:FORMAT}}` placeholders from the article date. */
-  | { readonly kind: "dateFormat" }
+  | (QuotedYamlStep & { readonly kind: "dateFormat" })
   /** Fills `{{content}}`, which the caller transforms itself. */
-  | { readonly kind: "content" };
+  | (QuotedYamlStep & { readonly kind: "content" });
 
 /** Fills a saved-note template by applying `steps` in order. */
 export function renderArticleTemplate(
@@ -51,19 +65,46 @@ function applyStep(
   switch (step.kind) {
     case "variable":
       return fillVariable(text, step, values);
-    case "dateFormat":
+    case "dateFormat": {
+      const range = quotedRange(text, step);
       return text.replace(
         /{{date:(.+?)}}/g,
-        (_match: string, format: string) => {
-          return formatMoment(values.articleDate, format);
+        (_match: string, format: string, offset: number) => {
+          const formatted = formatMoment(values.articleDate, format);
+          return range
+            ? escapeIfInQuotedScalar(text, offset, range, formatted)
+            : formatted;
         },
       );
-    case "content":
+    }
+    case "content": {
       // Use a replacer function for {{content}} so that special replacement
       // patterns in JS regex (like $$, $&, $`) are not interpreted — without
       // this, display math delimiters like $$x^2$$ would be collapsed to $x^2$.
-      return text.replace(/{{content}}/g, () => content);
+      const range = quotedRange(text, step);
+      return text.replace(/{{content}}/g, (_match: string, offset: number) =>
+        range ? escapeIfInQuotedScalar(text, offset, range, content) : content,
+      );
+    }
   }
+}
+
+function quotedRange(
+  text: string,
+  step: TemplateStep,
+): LeadingFrontmatterRange | null {
+  return step.yamlEscapeQuoted ? leadingFrontmatterRange(text) : null;
+}
+
+function escapeIfInQuotedScalar(
+  text: string,
+  offset: number,
+  range: LeadingFrontmatterRange,
+  value: string,
+): string {
+  return isInsideYamlDoubleQuotedScalar(text, offset, range.start, range.end)
+    ? escapeYamlDoubleQuoted(value)
+    : value;
 }
 
 function fillVariable(
@@ -85,6 +126,12 @@ function fillVariable(
       .join("\n");
   }
 
+  const range =
+    step.yamlEscape || !step.yamlEscapeQuoted
+      ? null
+      : leadingFrontmatterRange(text);
   // Keep literal dollar sequences, matching the #672 fix already on dev.
-  return text.replace(variable.placeholder, () => value);
+  return text.replace(variable.placeholder, (_match: string, offset: number) =>
+    range ? escapeIfInQuotedScalar(text, offset, range, value) : value,
+  );
 }

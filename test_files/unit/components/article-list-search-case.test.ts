@@ -12,6 +12,14 @@ function typeSearch(h: Harness, value: string): void {
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
+function submitSearch(h: Harness): void {
+  const button = h.container.querySelector<HTMLButtonElement>(
+    ".rss-dashboard-article-search-submit-button",
+  );
+  if (!button) throw new Error("search button not rendered");
+  button.click();
+}
+
 function isHidden(h: Harness, guid: string): boolean {
   return (
     h.getArticleEl(guid)?.classList.contains("rss-dashboard-search-hidden") ??
@@ -25,8 +33,16 @@ describe("ArticleList search query casing (#902)", () => {
   afterEach(() => h.cleanup());
 
   function setup(viewStyle: "list" | "card" | "feed" = "card"): void {
+    let draftQuery = "";
     h = createArticleListHarness({
       settings: { viewStyle, articleGroupBy: "none", articleSort: "newest" },
+      callbacks: {
+        onSearch: (query) => {
+          draftQuery = query;
+          if (!query.trim()) h.list.setSearchQuery("");
+        },
+        onSearchSubmit: () => h.list.setSearchQuery(draftQuery),
+      },
       articles: [
         buildArticle({ guid: "1", title: "Samsung unveils new AI chip" }),
         buildArticle({ guid: "2", title: "Something else entirely" }),
@@ -40,21 +56,95 @@ describe("ArticleList search query casing (#902)", () => {
     (viewStyle) => {
       setup(viewStyle);
       typeSearch(h, "Samsung");
+      expect(isHidden(h, "2")).toBe(false);
+      submitSearch(h);
       expect(isHidden(h, "1")).toBe(false);
       expect(isHidden(h, "2")).toBe(true);
     },
   );
 
+  it("applies worker-selected regex results when Enter is pressed", () => {
+    setup();
+    h.list.setSearchMatchTitles(new Set(["Samsung unveils new AI chip"]));
+    typeSearch(h, "/^Samsung/");
+    h.container
+      .querySelector<HTMLInputElement>(".rss-dashboard-article-search-input")
+      ?.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+
+    expect(h.getVisibleArticleIds()).toEqual(["1"]);
+  });
+
   it("matches a multi-word mixed-case query and ignores surrounding whitespace", () => {
     setup();
     typeSearch(h, "  AI Chip ");
+    expect(isHidden(h, "2")).toBe(false);
+    submitSearch(h);
     expect(isHidden(h, "1")).toBe(false);
     expect(isHidden(h, "2")).toBe(true);
+  });
+
+  it("waits for Search and accepts a two-character query", () => {
+    setup();
+    typeSearch(h, "Sa");
+    expect(h.getVisibleArticleIds()).toEqual(["1", "2"]);
+
+    submitSearch(h);
+    expect(h.getVisibleArticleIds()).toEqual(["1"]);
+  });
+
+  it("treats an asterisk as literal text after submitting a query", () => {
+    setup("list");
+    typeSearch(h, "Samsung*chip");
+    submitSearch(h);
+    expect(h.getVisibleArticleIds()).toEqual([]);
+  });
+
+  it.each(["list", "card", "feed"] as const)(
+    "renders worker-selected regex titles in %s view",
+    (viewStyle) => {
+      setup(viewStyle);
+      h.list.setSearchQuery("/^Samsung/");
+      h.list.setSearchMatchTitles(new Set(["Samsung unveils new AI chip"]));
+
+      expect(h.getVisibleArticleIds()).toEqual(["1"]);
+      expect(
+        h.container.querySelector<HTMLInputElement>(
+          ".rss-dashboard-article-search-input",
+        )?.value,
+      ).toBe("/^Samsung/");
+    },
+  );
+
+  it("announces search feedback and marks the search input invalid", () => {
+    setup();
+    h.list.setSearchFeedback("Unsupported regular expression flag: g.");
+
+    const input = h.container.querySelector<HTMLInputElement>(
+      ".rss-dashboard-article-search-input",
+    );
+    const helpId = input?.getAttribute("aria-describedby")?.split(" ")[0];
+    expect(input?.getAttribute("aria-label")).toContain(
+      "Search article titles",
+    );
+    expect(h.container.querySelector(`#${helpId}`)?.textContent).toContain(
+      "JavaScript regex examples: /^OpenAI/i and /podcast|video/.",
+    );
+    expect(input?.getAttribute("aria-invalid")).toBe("true");
+    expect(h.container.querySelector('[role="status"]')?.textContent).toContain(
+      "Unsupported regular expression flag: g.",
+    );
   });
 
   it("keeps the match visible after the list is recreated by refilter", () => {
     setup();
     typeSearch(h, "Samsung");
+    submitSearch(h);
     h.list.refilter(new Set(), new Set(), "OR", h.articles, 1, 1, 10, 2);
     expect(isHidden(h, "1")).toBe(false);
     expect(isHidden(h, "2")).toBe(true);
@@ -63,6 +153,7 @@ describe("ArticleList search query casing (#902)", () => {
   it("shows every item again when the query is cleared", () => {
     setup();
     typeSearch(h, "Samsung");
+    submitSearch(h);
     typeSearch(h, "");
     expect(isHidden(h, "2")).toBe(false);
   });

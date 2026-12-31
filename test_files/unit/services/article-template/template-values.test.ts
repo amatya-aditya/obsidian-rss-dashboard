@@ -8,6 +8,15 @@ import {
 } from "../../../../src/services/article-template/template-values";
 
 const PUB = new Date("2024-04-21T12:00:00Z");
+const SAVE_NOW = new Date(2026, 7, 29, 14, 45, 0);
+
+function formatLongDate(date: Date): string {
+  return date.toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
+}
 
 function createItem(overrides: Partial<FeedItem> = {}): FeedItem {
   return {
@@ -31,7 +40,7 @@ function inputs(
 ): ArticleTemplateInputs {
   return {
     articleDate: PUB,
-    now: new Date(2026, 7, 29, 14, 45, 0),
+    now: SAVE_NOW,
     tagNames: [],
     image: "",
     ...overrides,
@@ -76,8 +85,7 @@ describe("buildArticleTemplateValues", () => {
   it("writes the article date in the long format", () => {
     const values = buildArticleTemplateValues(createItem(), inputs());
 
-    // toLocaleDateString depends on environment, but we expect the long format
-    expect(values.date).toContain("April 21, 2024");
+    expect(values.date).toBe(formatLongDate(PUB));
   });
 
   it("writes {{dateShort}} as YYYY-MM-DD and both ISO variables as the ISO string", () => {
@@ -95,7 +103,7 @@ describe("buildArticleTemplateValues", () => {
     expect(values.saveDate).toBe("2026-08-29");
     expect(values.saveTime12).toBe("02:45 PM");
     expect(values.saveTime24).toBe("14:45");
-    expect(values.saveDateLong).toBe("August 29, 2026");
+    expect(values.saveDateLong).toBe(formatLongDate(SAVE_NOW));
   });
 
   it("writes {{firstSeen}} from firstSeenMs when the item has it", () => {
@@ -104,13 +112,15 @@ describe("buildArticleTemplateValues", () => {
       inputs(),
     );
 
-    expect(values.firstSeen).toBe("May 1, 2024");
+    expect(values.firstSeen).toBe(
+      formatLongDate(new Date("2024-05-01T12:00:00Z")),
+    );
   });
 
   it("falls back to the article date for {{firstSeen}} when the item has no firstSeenMs", () => {
     const values = buildArticleTemplateValues(createItem(), inputs());
 
-    expect(values.firstSeen).toBe("April 21, 2024");
+    expect(values.firstSeen).toBe(formatLongDate(PUB));
   });
 
   it("treats firstSeenMs of 0 (epoch) as provided rather than falling back", () => {
@@ -119,10 +129,8 @@ describe("buildArticleTemplateValues", () => {
       inputs(),
     );
 
-    // Not "April 21, 2024" (the article date) — epoch 0 must not fall through
-    // to the fallback. Exact day/month can shift by timezone, so assert the
-    // epoch year rather than a hardcoded locale-formatted string.
-    expect(values.firstSeen).toMatch(/December 31, 1969|January 1, 1970/);
+    expect(values.firstSeen).toBe(formatLongDate(new Date(0)));
+    expect(values.firstSeen).not.toBe(formatLongDate(PUB));
   });
 });
 

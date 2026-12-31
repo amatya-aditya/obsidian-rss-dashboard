@@ -254,6 +254,17 @@ describe("Dashboard swipe navigation", () => {
       expect(activate).toHaveBeenCalledWith(tab, { focus: true });
     });
 
+    it("focuses the reader tab after a main-tab open on mobile", async () => {
+      await openWith("main-tab");
+      readerLeaves = [tab];
+
+      swipeOn(view.containerEl, -120);
+      await flush();
+
+      expect(reveal).toHaveBeenCalledWith(tab);
+      expect(activate).toHaveBeenCalledWith(tab, { focus: true });
+    });
+
     it("does nothing after the reader tab was closed", async () => {
       await openWith("main");
       readerLeaves = [];

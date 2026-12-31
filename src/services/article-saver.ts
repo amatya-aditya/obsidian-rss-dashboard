@@ -624,11 +624,16 @@ guid: "{{guid}}"
 
   private async fetchArticleContentWithOutcome(
     url: string,
+    includeArticleReferencesAndCredits = false,
   ): Promise<FullArticleFetchResult> {
+    const options = includeArticleReferencesAndCredits
+      ? { includeArticleReferencesAndCredits: true }
+      : {};
     return fetchFullArticleContentWithOutcome(
       url,
       this.corsProxyUrl,
       this.settings.fetchTimeout,
+      options,
     );
   }
 
@@ -641,6 +646,7 @@ guid: "{{guid}}"
       fetchAttempted: boolean;
       markdown?: string;
       fetchedHtml?: string;
+      articleReferencesAndCredits?: string;
     },
   ): Promise<TFile | null> {
     if (resolveSaveVersion(this.settings, savedTemplate) === "rss") {
@@ -654,7 +660,7 @@ guid: "{{guid}}"
     }
 
     if (readerContent?.fetchAttempted) {
-      const markdown = readerContent.markdown?.trim()
+      const bodyMarkdown = readerContent.markdown?.trim()
         ? readerContent.markdown
         : readerContent.fetchedHtml
           ? this.convertFetchedHtmlToMarkdown(
@@ -668,6 +674,16 @@ guid: "{{guid}}"
               ),
             )
           : "";
+      const referencesMarkdown =
+        savedTemplate?.includeArticleReferencesAndCredits === true &&
+        readerContent.articleReferencesAndCredits
+          ? this.convertFetchedHtmlToMarkdown(
+              item,
+              readerContent.articleReferencesAndCredits,
+              false,
+            )
+          : "";
+      const markdown = bodyMarkdown.trim() ? bodyMarkdown.trimEnd() : "";
       if (markdown.trim()) {
         return this.saveArticle(
           item,
@@ -676,6 +692,7 @@ guid: "{{guid}}"
           markdown,
           savedTemplate,
           fetchedSaveReport(),
+          referencesMarkdown,
         );
       }
       return this.saveWithRssFallback(
@@ -813,7 +830,10 @@ guid: "{{guid}}"
 
       const loadingNotice = new Notice("Fetching full article content...", 0);
 
-      const fetchResult = await this.fetchArticleContentWithOutcome(item.link);
+      const fetchResult = await this.fetchArticleContentWithOutcome(
+        item.link,
+        savedTemplate?.includeArticleReferencesAndCredits === true,
+      );
 
       if (!fetchResult.content) {
         loadingNotice.hide();
@@ -879,6 +899,14 @@ guid: "{{guid}}"
         markdownContent,
         savedTemplate,
         fetchedSaveReport(),
+        savedTemplate?.includeArticleReferencesAndCredits === true &&
+          fetchResult.articleReferencesAndCredits
+          ? this.convertFetchedHtmlToMarkdown(
+              item,
+              fetchResult.articleReferencesAndCredits,
+              false,
+            )
+          : "",
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -924,6 +952,7 @@ guid: "{{guid}}"
      * an RSS content save, which is what a caller with no report is saving.
      */
     report: SaveReport = rssSaveReport(),
+    appendedMarkdown?: string,
   ): Promise<TFile | null> {
     try {
       const folder = await this.resolveSaveFolder(customFolder, savedTemplate);
@@ -934,6 +963,7 @@ guid: "{{guid}}"
         rawContent,
         savedTemplate,
         report.writtenVersion,
+        appendedMarkdown,
       );
       const { filePath, existingSavedFile } = this.resolveSaveTarget(
         item,
@@ -992,6 +1022,7 @@ guid: "{{guid}}"
     rawContent: string | undefined,
     savedTemplate: SavedTemplate | undefined,
     writtenVersion: SaveVersion,
+    appendedMarkdown?: string,
   ): string {
     let contentToWrite = "";
     if (this.shouldAddFrontmatter(template, savedTemplate)) {
@@ -1004,6 +1035,13 @@ guid: "{{guid}}"
       rawContent,
       writtenVersion,
     );
+    const appended = appendedMarkdown?.trim();
+    if (appended) {
+      const renderedTemplate = contentToWrite.trimEnd();
+      contentToWrite = renderedTemplate
+        ? `${renderedTemplate}\n\n${appended}`
+        : appended;
+    }
     return contentToWrite;
   }
 

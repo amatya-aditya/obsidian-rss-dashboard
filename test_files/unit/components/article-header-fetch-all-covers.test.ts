@@ -67,7 +67,6 @@ describe("ArticleHeader fetch-all-covers button (#1702)", () => {
       onRefreshFeeds: vi.fn(),
       onMarkAllAsRead: vi.fn(),
       onMarkAllAsUnread: vi.fn(),
-      onShowShortcuts: vi.fn(),
       onFetchAllCovers,
       getFetchAllCoversState: () => state,
     } as unknown as HeaderCallbacks;

@@ -233,20 +233,20 @@ describe("user-state.json byte stability (#1411)", () => {
     expect(adapterFiles(app).get(USER_STATE_PATH)).toBe(before);
   });
 
-  it("still truncates the journal through the on-disk checkpoint when the write is skipped", async () => {
+  it("keeps the journal record when a later save has nothing to write", async () => {
     const { plugin } = await startPlugin();
+    plugin.settings.feeds[0].items[0].read = true;
     await plugin.queueArticleStateSave([
       { feedUrl: FEED_URL, guid: GUID, changes: { read: true } },
     ]);
     await plugin.flushPendingWrites();
-    // The checkpoint is kept in the journal until a later save reads it back.
     expect(journalRecords(app)).toHaveLength(1);
     const before = adapterFiles(app).get(USER_STATE_PATH);
 
     await plugin.saveSettings();
 
     expect(adapterFiles(app).get(USER_STATE_PATH)).toBe(before);
-    expect(journalRecords(app)).toEqual([]);
+    expect(journalRecords(app)).toHaveLength(1);
   });
 
   it("still writes when an article's state really changes", async () => {

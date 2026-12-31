@@ -13,6 +13,14 @@ import {
 type MomentFactory = (input?: Date) => { format: (fmt: string) => string };
 const callMoment = moment as unknown as MomentFactory;
 
+function formatLongDate(date: Date): string {
+  return date.toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
+}
+
 describe("Phase 8 - WebViewerIntegration", () => {
   beforeAll(() => {
     installObsidianDomPolyfills();
@@ -738,7 +746,9 @@ isoDate: "{{isoDate}}"
       });
 
       const out = generateFrontmatter(item);
-      expect(out).toContain('date: "May 6, 1983"');
+      expect(out).toContain(
+        `date: "${formatLongDate(new Date("1983-05-06T15:00:00Z"))}"`,
+      );
       expect(out).toContain('isoDate: "1983-05-06T15:00:00.000Z"');
 
       h.cleanup();
@@ -771,7 +781,9 @@ isoDate: "{{isoDate}}"
       });
 
       const out = generateFrontmatter(item);
-      expect(out).toContain('date: "May 1, 2024"');
+      expect(out).toContain(
+        `date: "${formatLongDate(new Date("2024-05-01T12:00:00Z"))}"`,
+      );
       expect(out).toContain('isoDate: "2024-05-01T12:00:00.000Z"');
 
       h.cleanup();

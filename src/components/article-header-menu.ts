@@ -3,8 +3,19 @@ import { ArticleGroupByOption, RssDashboardSettings } from "../types/types";
 import { FilterChangeEvent } from "./article-filter-menu";
 import { SelectOptionEntries, ThemedSelectPopup } from "./themed-select-popup";
 import { addInputClearButton } from "../utils/input-clear-button";
+import {
+  articleSearchScopeLabel,
+  type ArticleSearchScope,
+} from "../utils/article-search";
 
 let menuInstanceId = 0;
+
+/** The dropdown's `margin-top`, so the measured top matches where it renders. */
+const MENU_TRIGGER_GAP_PX = 8;
+/** Space kept clear below the menu: the window edge plus the status bar. */
+const MENU_BOTTOM_GAP_PX = 16;
+/** A scrollable menu never shrinks below this, even on a short viewport. */
+const MENU_MIN_HEIGHT_PX = 160;
 
 const CARD_COLUMN_OPTIONS: SelectOptionEntries = [
   ["Auto", "0"],
@@ -18,6 +29,13 @@ const CARD_COLUMN_OPTIONS: SelectOptionEntries = [
 
 export interface ArticleHeaderMenuCallbacks {
   onSearch: (query: string) => void;
+  onSearchSubmit?: () => void;
+  onExplainSearch?: (
+    query: string,
+    scope: ArticleSearchScope,
+    opener: HTMLButtonElement,
+  ) => void;
+  onSearchScopeChange?: (scope: ArticleSearchScope) => void;
   onSortChange: (value: "newest" | "oldest") => void;
   onGroupChange: (value: ArticleGroupByOption) => void;
   onFilterChange: (event: FilterChangeEvent) => void;
@@ -26,14 +44,37 @@ export interface ArticleHeaderMenuCallbacks {
   onRefreshFeeds: () => Promise<void>;
   onMarkAllAsRead: () => void;
   onMarkAllAsUnread: () => void;
-  onShowShortcuts: () => void;
+  onSelectArticles?: () => void;
+  showSelectArticles?: boolean;
 }
+
+/** The search controls a re-render can hand focus back to. */
+export type ArticleMenuSearchControl = "search" | "scope" | "submit";
+
+/** Where each search control lives inside the menu. */
+const SEARCH_CONTROL_SELECTORS: Record<ArticleMenuSearchControl, string> = {
+  search: ".rss-dashboard-article-search-input",
+  scope: ".rss-dashboard-article-search-scope",
+  submit: ".rss-dashboard-article-search-submit-button",
+};
+
+/** The controls Tab moves through inside the menu, in DOM order. */
+const MENU_FOCUSABLE_CONTROLS = 'button, input, [tabindex="0"]';
+/**
+ * State class on the search area while its collapsed rows are laid out. The
+ * stylesheet keys the reveal on it, and the Tab-close rule has to know which
+ * controls it takes out of the Tab order.
+ */
+const SEARCH_OPTIONS_REVEALED_CLASS = "has-search-options";
 
 export class ArticleHeaderMenu {
   private settings: RssDashboardSettings;
   private searchQuery: string;
+  private searchScope: ArticleSearchScope;
   private callbacks: ArticleHeaderMenuCallbacks;
   private searchInput: HTMLInputElement | null = null;
+  private searchOptionsArea: HTMLElement | null = null;
+  private searchFeedback: string | null = null;
   private hamburgerBtn: HTMLElement | null = null;
   private dropdownMenu: HTMLElement | null = null;
   private rootEl: HTMLElement | null = null;
@@ -52,9 +93,13 @@ export class ArticleHeaderMenu {
     settings: RssDashboardSettings,
     searchQuery: string,
     callbacks: ArticleHeaderMenuCallbacks,
+    searchScope: ArticleSearchScope = "page",
+    searchFeedback: string | null = null,
   ) {
     this.settings = settings;
     this.searchQuery = searchQuery;
+    this.searchScope = searchScope;
+    this.searchFeedback = searchFeedback;
     this.callbacks = callbacks;
   }
 
@@ -85,10 +130,18 @@ export class ArticleHeaderMenu {
     const dropdownControls = dropdownMenu.createDiv({
       cls: "rss-dashboard-dropdown-controls",
     });
-    this.createControls(dropdownControls);
+    this.createControls(dropdownControls, instanceId);
 
     this.hamburgerBtn = hamburgerBtn;
     this.dropdownMenu = dropdownMenu;
+    // A click, not a press or a focus change, so the menu moves only after the
+    // tap has reached its control (#1931, #2222). Capture runs before any
+    // handler that stops the event.
+    dropdownMenu.addEventListener(
+      "click",
+      (e: MouseEvent) => this.collapseSearchOptionsOutside(e.target as Node),
+      true,
+    );
 
     hamburgerBtn.addEventListener(
       "click",
@@ -107,12 +160,10 @@ export class ArticleHeaderMenu {
     });
     dropdownMenu.addEventListener("keydown", (e: KeyboardEvent) => {
       if (e.key !== "Tab" || e.shiftKey) return;
-      const lastMenuButton = dropdownMenu.querySelector(
-        ".rss-dashboard-shortcuts-button",
-      );
-      if (lastMenuButton === targetDocument.activeElement) {
-        targetDocument.defaultView?.setTimeout(() => this.closeMenu(), 0);
+      if (this.getLastFocusableControl() !== targetDocument.activeElement) {
+        return;
       }
+      targetDocument.defaultView?.setTimeout(() => this.closeMenu(), 0);
     });
 
     const targetDocument = parent.ownerDocument;
@@ -142,6 +193,13 @@ export class ArticleHeaderMenu {
 
       this.closeMenu();
     });
+    const menuView = targetDocument.defaultView;
+    if (menuView) {
+      this.addDocumentListener(menuView, "resize", () => {
+        if (!dropdownMenu.classList.contains("is-menu-open")) return;
+        this.fitMenuToViewport();
+      });
+    }
   }
 
   public destroy(): void {
@@ -160,6 +218,37 @@ export class ArticleHeaderMenu {
     }
   }
 
+  public setSearchScope(scope: ArticleSearchScope): void {
+    this.searchScope = scope;
+    const trigger = this.rootEl?.querySelector<HTMLElement>(
+      ".rss-dashboard-article-search-scope",
+    );
+    if (!trigger) return;
+    const label = articleSearchScopeLabel(scope);
+    const value = trigger.querySelector<HTMLElement>(
+      ".rss-dashboard-themed-select-value",
+    );
+    if (value) value.setText(label);
+    trigger.setAttribute("aria-valuetext", label);
+  }
+
+  public setSearchDraft(query: string, scope: ArticleSearchScope): void {
+    this.setSearchQuery(query);
+    this.setSearchScope(scope);
+  }
+
+  public setSearchFeedback(message: string | null): void {
+    this.searchFeedback = message;
+    const feedback = this.rootEl?.querySelector<HTMLElement>(
+      ".rss-dashboard-article-search-feedback",
+    );
+    if (feedback) feedback.setText(message ?? "");
+    if (this.searchInput) {
+      if (message === null) this.searchInput.removeAttribute("aria-invalid");
+      else this.searchInput.setAttribute("aria-invalid", "true");
+    }
+  }
+
   /**
    * Opens the dropdown if it is closed, then focuses and selects its search
    * input. Resolves true once the input has focus, and false when the menu is
@@ -172,6 +261,55 @@ export class ArticleHeaderMenu {
       this.toggleMenu();
     }
     return new Promise((resolve) => this.focusWhenVisible(input, 10, resolve));
+  }
+
+  /**
+   * Focuses one of the search controls, retrying while the menu finishes
+   * appearing, and resolves whether focus landed.
+   *
+   * Focusing the field is what reveals the options row the other two controls
+   * sit in, so it goes first for them. A menu a render just rebuilt starts
+   * hidden and refuses focus, which is how a rejected submit used to collapse
+   * the very row the person was about to retry from (#1977).
+   */
+  public focusSearchControl(
+    control: ArticleMenuSearchControl,
+    framesLeft = 10,
+  ): Promise<boolean> {
+    const menu = this.dropdownMenu;
+    if (!menu) return Promise.resolve(false);
+    if (!menu.classList.contains("is-menu-open")) this.toggleMenu();
+    return new Promise((resolve) =>
+      this.focusControlWhenVisible(control, framesLeft, resolve),
+    );
+  }
+
+  private focusControlWhenVisible(
+    control: ArticleMenuSearchControl,
+    framesLeft: number,
+    done: (focused: boolean) => void,
+  ): void {
+    const target = this.dropdownMenu?.querySelector<HTMLElement>(
+      SEARCH_CONTROL_SELECTORS[control],
+    );
+    if (!target || !target.isConnected) {
+      done(false);
+      return;
+    }
+    if (control !== "search") this.searchInput?.focus();
+    target.focus();
+    if (target.ownerDocument.activeElement === target) {
+      done(true);
+      return;
+    }
+    const view = target.ownerDocument.defaultView;
+    if (framesLeft <= 0 || !view) {
+      done(false);
+      return;
+    }
+    view.requestAnimationFrame(() =>
+      this.focusControlWhenVisible(control, framesLeft - 1, done),
+    );
   }
 
   /**
@@ -209,6 +347,31 @@ export class ArticleHeaderMenu {
     this.dropdownMenu?.classList.remove("is-menu-open");
     this.hamburgerBtn?.classList.remove("is-menu-open");
     this.hamburgerBtn?.setAttribute("aria-expanded", "false");
+    this.searchOptionsArea?.removeClass(SEARCH_OPTIONS_REVEALED_CLASS);
+  }
+
+  /**
+   * The menu's last Tab stop, which Tab leaves the menu from. It is the last
+   * control Tab can reach in DOM order rather than a named row, so adding or
+   * removing a row cannot leave the close-on-Tab rule pointing at a control
+   * that no longer exists (#1977).
+   *
+   * A control inside the collapsed search options is not a Tab stop even though
+   * it still matches the selector, so it is skipped instead of becoming a "last"
+   * control that can never hold focus.
+   */
+  private getLastFocusableControl(): HTMLElement | null {
+    const menu = this.dropdownMenu;
+    if (!menu) return null;
+    const collapsedOptions = menu.querySelector(
+      `.rss-dashboard-article-search-area:not(.${SEARCH_OPTIONS_REVEALED_CLASS})`,
+    );
+    const controls = Array.from(
+      menu.querySelectorAll<HTMLElement>(MENU_FOCUSABLE_CONTROLS),
+    )
+      .filter((control) => !control.matches(":disabled"))
+      .filter((control) => !collapsedOptions?.contains(control));
+    return controls.at(-1) ?? null;
   }
 
   private toggleMenu(): void {
@@ -220,6 +383,42 @@ export class ArticleHeaderMenu {
     this.dropdownMenu?.classList.add("is-menu-open");
     this.hamburgerBtn?.classList.add("is-menu-open");
     this.hamburgerBtn?.setAttribute("aria-expanded", "true");
+    this.fitMenuToViewport();
+  }
+
+  /**
+   * Caps the open menu at the height the viewport has left below its trigger,
+   * so the menu scrolls inside itself on a phone instead of running under the
+   * status bar (#1931). The trigger is measured rather than the menu because
+   * the menu is still translating while it fades in. A viewport that reports no
+   * height (jsdom) or no status bar leaves the stylesheet's fallback in place.
+   */
+  private fitMenuToViewport(): void {
+    const menu = this.dropdownMenu;
+    const trigger = this.hamburgerBtn;
+    if (!menu || !trigger) return;
+    const menuDocument = menu.ownerDocument;
+    const view = menuDocument.defaultView;
+    if (!view || view.innerHeight <= 0) return;
+    const menuTop =
+      trigger.getBoundingClientRect().bottom + MENU_TRIGGER_GAP_PX;
+    const statusBarHeight =
+      menuDocument
+        .querySelector<HTMLElement>(".status-bar")
+        ?.getBoundingClientRect().height ?? 0;
+    // Obsidian's floating bottom bar on phones also covers the menu (#2207).
+    const navbar = menuDocument
+      .querySelector<HTMLElement>(".mobile-navbar")
+      ?.getBoundingClientRect();
+    const bottom = Math.min(
+      view.innerHeight - statusBarHeight,
+      navbar && navbar.height > 0 ? navbar.top : view.innerHeight,
+    );
+    const available = Math.round(bottom - menuTop - MENU_BOTTOM_GAP_PX);
+    menu.style.setProperty(
+      "--rss-dashboard-dropdown-max-height",
+      `${Math.max(MENU_MIN_HEIGHT_PX, available)}px`,
+    );
   }
 
   private clampCardColumnsPerRow(value: number): number {
@@ -236,38 +435,12 @@ export class ArticleHeaderMenu {
     return Math.max(0, Math.min(40, Math.round(value)));
   }
 
-  private createControls(container: HTMLElement): void {
+  private createControls(container: HTMLElement, instanceId: number): void {
     const controls = container.createDiv({
       cls: "rss-dashboard-article-controls",
     });
 
-    const searchContainer = controls.createDiv({
-      cls: "rss-dashboard-article-search-container",
-    });
-    setIcon(
-      searchContainer.createDiv({ cls: "rss-dashboard-article-search-icon" }),
-      "search",
-    );
-    const searchInput = searchContainer.createEl("input", {
-      cls: "rss-dashboard-article-search-input",
-      attr: {
-        type: "text",
-        placeholder: "Search articles...",
-        autocomplete: "off",
-        spellcheck: "false",
-      },
-    });
-    searchInput.value = this.searchQuery;
-    this.searchInput = searchInput;
-    searchInput.addEventListener("input", (e) => {
-      const val = (e.target as HTMLInputElement).value;
-      this.searchQuery = val;
-      this.callbacks.onSearch(val);
-    });
-    addInputClearButton(searchInput, {
-      container: searchContainer,
-      label: "Clear search",
-    });
+    this.createArticleSearchControls(controls, instanceId);
 
     this.popup.createSelector(
       controls,
@@ -352,29 +525,160 @@ export class ArticleHeaderMenu {
     });
     unreadBtn.onclick = () => this.callbacks.onMarkAllAsUnread();
 
-    this.createShortcutsRow(controls);
+    this.createSelectArticlesRow(controls);
   }
 
-  private createShortcutsRow(controls: HTMLElement): void {
-    const shortcutsRow = controls.createDiv({
-      cls: "rss-dashboard-menu-shortcuts-row",
+  private collapseSearchOptionsOutside(target: Node): void {
+    const area = this.searchOptionsArea;
+    if (!area || area.contains(target)) return;
+    area.removeClass(SEARCH_OPTIONS_REVEALED_CLASS);
+    // A field that kept focus would not reveal the options on the next tap, and
+    // a phone's keyboard would stay over the menu.
+    const focused = area.ownerDocument.activeElement as HTMLElement | null;
+    if (focused && area.contains(focused)) focused.blur();
+  }
+
+  private createArticleSearchControls(
+    controls: HTMLElement,
+    instanceId: number,
+  ): void {
+    const searchArea = controls.createDiv({
+      cls: "rss-dashboard-article-search-area",
     });
-    const shortcutsBtn = shortcutsRow.createEl("button", {
-      cls: "rss-dashboard-shortcuts-button",
+    this.searchOptionsArea = searchArea;
+
+    // The options are collapsed until the field is reached, and a focus-out
+    // never collapses them again: taking a control out of the layout while a
+    // press is in progress is what moved the click onto its neighbour (#1931,
+    // #1977). Closing the menu or a click elsewhere in it collapses them.
+    searchArea.addEventListener("focusin", () => {
+      searchArea.addClass(SEARCH_OPTIONS_REVEALED_CLASS);
+    });
+
+    const searchContainer = searchArea.createDiv({
+      cls: "rss-dashboard-article-search-container",
+    });
+    setIcon(
+      searchContainer.createDiv({ cls: "rss-dashboard-article-search-icon" }),
+      "search",
+    );
+    const searchInput = searchContainer.createEl("input", {
+      cls: "rss-dashboard-article-search-input",
+      attr: {
+        type: "text",
+        placeholder: "Search articles...",
+        "aria-label":
+          "Search article titles. Plain search ignores case; regex is case-sensitive unless i is used.",
+        "aria-describedby": `rss-dashboard-article-search-help-${instanceId} rss-dashboard-article-search-feedback-${instanceId}`,
+        autocomplete: "off",
+        spellcheck: "false",
+      },
+    });
+    if (this.searchFeedback !== null) {
+      searchInput.setAttribute("aria-invalid", "true");
+    }
+    searchInput.value = this.searchQuery;
+    this.searchInput = searchInput;
+    searchInput.addEventListener("input", (e) => {
+      const val = (e.target as HTMLInputElement).value;
+      this.searchQuery = val;
+      searchArea.querySelector<HTMLButtonElement>(
+        ".rss-dashboard-article-search-submit-button",
+      )!.disabled = val.trim().length === 0;
+      this.callbacks.onSearch(val);
+    });
+    addInputClearButton(searchInput, {
+      container: searchContainer,
+      label: "Clear search",
+    });
+
+    searchArea.createDiv({
+      cls: "rss-dashboard-article-search-help",
+      attr: { id: `rss-dashboard-article-search-help-${instanceId}` },
+      text: "JavaScript regex examples: /^OpenAI/i and /podcast|video/.",
+    });
+    searchArea.createDiv({
+      cls: "rss-dashboard-article-search-feedback",
+      attr: {
+        id: `rss-dashboard-article-search-feedback-${instanceId}`,
+        role: "status",
+        "aria-live": "polite",
+      },
+      text: this.searchFeedback ?? "",
+    });
+
+    const scopeRow = searchArea.createDiv({
+      cls: "rss-dashboard-article-search-scope-row",
+    });
+    this.popup.createSelector(
+      scopeRow,
+      "search",
+      "Search in:",
+      [
+        ["This page", "page"],
+        ["All articles", "all"],
+      ],
+      () => this.searchScope,
+      (value) => {
+        this.searchScope = value as ArticleSearchScope;
+        this.callbacks.onSearchScopeChange?.(this.searchScope);
+      },
+      "rss-dashboard-article-search-scope",
+    );
+    const searchActions = scopeRow.createDiv({
+      cls: "rss-dashboard-article-search-actions",
+    });
+    this.createSearchSubmitButton(searchActions, searchInput);
+    const explainButton = searchActions.createEl("button", {
+      cls: "rss-dashboard-article-search-explain-button",
+      text: "Explain search",
       attr: { type: "button" },
     });
-    shortcutsBtn.createSpan({
-      cls: "rss-dashboard-shortcuts-label",
-      text: "Keyboard shortcuts",
+    explainButton.addEventListener("click", () =>
+      this.callbacks.onExplainSearch?.(
+        this.searchQuery,
+        this.searchScope,
+        explainButton,
+      ),
+    );
+  }
+  private createSearchSubmitButton(
+    scopeRow: HTMLElement,
+    searchInput: HTMLInputElement,
+  ): void {
+    const searchButton = scopeRow.createEl("button", {
+      cls: "rss-dashboard-article-search-submit-button",
+      text: "Search",
+      attr: { type: "button" },
     });
-    shortcutsBtn.createEl("kbd", {
-      cls: "rss-dashboard-shortcuts-key",
-      text: "?",
+    searchButton.disabled = this.searchQuery.trim().length === 0;
+    searchButton.addEventListener("click", () =>
+      this.callbacks.onSearchSubmit?.(),
+    );
+    searchInput.addEventListener("keydown", (event: KeyboardEvent) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      this.callbacks.onSearchSubmit?.();
     });
-    shortcutsBtn.onclick = () => {
+  }
+
+  private createSelectArticlesRow(controls: HTMLElement): void {
+    if (
+      !this.callbacks.showSelectArticles ||
+      !this.callbacks.onSelectArticles
+    ) {
+      return;
+    }
+    const row = controls.createDiv({ cls: "rss-dashboard-menu-select-row" });
+    const button = row.createEl("button", {
+      cls: "rss-dashboard-select-articles-button",
+      attr: { type: "button" },
+      text: "Select articles",
+    });
+    button.addEventListener("click", () => {
       this.closeMenu();
-      this.callbacks.onShowShortcuts();
-    };
+      this.callbacks.onSelectArticles?.();
+    });
   }
 
   private createDropdownCardLayoutControls(parent: HTMLElement): void {

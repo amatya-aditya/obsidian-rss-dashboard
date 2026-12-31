@@ -55,7 +55,11 @@ export class ReaderLightbox {
 
     // Create backdrop
     this.backdropEl = this.doc.body.createDiv({
-      cls: "rss-reader-lightbox-backdrop",
+      cls:
+        "rss-reader-lightbox-backdrop" +
+        (this.source.externalHref
+          ? " rss-reader-lightbox-has-external-link"
+          : ""),
     });
     if (this.backdropClass) {
       this.backdropEl.addClass(this.backdropClass);

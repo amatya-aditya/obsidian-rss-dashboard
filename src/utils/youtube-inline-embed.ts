@@ -9,7 +9,8 @@
  *
  * The player is Obsidian's embed host (`releases.obsidian.md`), which wraps the
  * YouTube nocookie iframe from an `https` origin: a direct nocookie iframe shows
- * "This video is unavailable" from Obsidian's `app://` origin (#1173). The host
+ * "This video is unavailable" from Obsidian's `app://` origin (#1173). A device
+ * the host refuses loads the nocookie iframe itself, with no probe. The host
  * is undocumented and may change or disappear, so its availability is probed
  * once per session and the "Watch on YouTube" link always stays beside the
  * player. The host sees the video ID and the reader's IP address on play.
@@ -20,6 +21,7 @@ import {
   isYouTubeVideoId,
   youTubeWatchUrl,
 } from "./youtube-embed";
+import { usesYouTubeEmbedHost } from "./youtube-player-source";
 
 const EMBED_HOST_ORIGIN = "https://releases.obsidian.md";
 const AVAILABILITY_TIMEOUT_MS = 8000;
@@ -51,6 +53,11 @@ export function youTubeEmbedHostUrl(videoId: string): string {
     throw new Error("youTubeEmbedHostUrl needs an 11-character video ID.");
   }
   return `${EMBED_HOST_ORIGIN}/youtube?v=${videoId}&autoplay=1`;
+}
+
+/** The player URL on a device that does not go through the embed host. */
+function directEmbedUrl(videoId: string): string {
+  return `https://www.youtube-nocookie.com/embed/${videoId}?rel=0&autoplay=1`;
 }
 
 let availability: Promise<boolean> | null = null;
@@ -138,7 +145,9 @@ function renderPlayer(
   const iframe = ownerDocument.win.createEl("iframe", {
     cls: "rss-youtube-embed-frame",
     attr: {
-      src: youTubeEmbedHostUrl(videoId),
+      src: usesYouTubeEmbedHost()
+        ? youTubeEmbedHostUrl(videoId)
+        : directEmbedUrl(videoId),
       allow: EMBED_ALLOW,
       allowfullscreen: "true",
       referrerpolicy: EMBED_REFERRER_POLICY,
@@ -182,10 +191,12 @@ async function loadPlayer(
   options: YouTubeVideoPlaceholderOptions,
 ): Promise<void> {
   const title = (options.title ?? "").trim();
-  const available = await isInlinePlaybackAvailable(
-    youTubeEmbedHostUrl(videoId),
-    options.availabilityTimeoutMs ?? AVAILABILITY_TIMEOUT_MS,
-  );
+  const available =
+    !usesYouTubeEmbedHost() ||
+    (await isInlinePlaybackAvailable(
+      youTubeEmbedHostUrl(videoId),
+      options.availabilityTimeoutMs ?? AVAILABILITY_TIMEOUT_MS,
+    ));
   // The article may have re-rendered while the probe ran; drop the stale node.
   if (!placeholder.isConnected) {
     return;

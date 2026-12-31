@@ -184,13 +184,56 @@ function stripTagFromFolders(
   }
 }
 
+function stripTagFromFeedDefaults(
+  feeds: readonly Feed[],
+  tagName: string,
+): void {
+  for (const feed of feeds) {
+    if (feed.customTags?.includes(tagName)) {
+      feed.customTags = feed.customTags.filter((name) => name !== tagName);
+    }
+  }
+}
+
+function stripTagFromMediaDefaults(
+  media: MediaSettings,
+  tagName: string,
+): void {
+  for (const key of MEDIA_TAG_LIST_KEYS) {
+    const names = media[key];
+    if (Array.isArray(names)) {
+      media[key] = names.filter((name) => name !== tagName);
+    }
+  }
+  for (const key of MEDIA_TAG_SINGLE_KEYS) {
+    if (media[key] === tagName) {
+      media[key] = "";
+    }
+  }
+}
+
+function stripTagFromSavedFilters(
+  dashboardMultiFilters: RssDashboardSettings["dashboardMultiFilters"],
+  tagName: string,
+): void {
+  const { tagFilters } = dashboardMultiFilters;
+  if (tagFilters.includes(tagName)) {
+    dashboardMultiFilters.tagFilters = tagFilters.filter(
+      (name) => name !== tagName,
+    );
+  }
+}
+
 /**
- * Deletes a Tag definition and every Tag assignment that uses it. Both
- * tag-management controls (sidebar and Settings) share this so deletion has
- * one meaning; removing a single article's assignment is a separate action.
+ * Deletes a Tag definition and all stored references that can assign or filter
+ * it. Every tag-management control shares this so deletion has one meaning;
+ * removing one article's assignment remains a separate action.
  */
 export function deleteTagFromSettings(
-  settings: Pick<RssDashboardSettings, "availableTags" | "feeds" | "folders">,
+  settings: Pick<
+    RssDashboardSettings,
+    "availableTags" | "feeds" | "folders" | "media" | "dashboardMultiFilters"
+  >,
   tagName: string,
 ): void {
   const tagIndex = settings.availableTags.findIndex((t) => t.name === tagName);
@@ -207,4 +250,7 @@ export function deleteTagFromSettings(
   }
 
   stripTagFromFolders(settings.folders, tagName);
+  stripTagFromFeedDefaults(settings.feeds, tagName);
+  stripTagFromMediaDefaults(settings.media, tagName);
+  stripTagFromSavedFilters(settings.dashboardMultiFilters, tagName);
 }

@@ -34,9 +34,9 @@ Podcast episodes whose description lists timestamped chapters get clickable mark
 
 ## Build Your Reading System
 
-Your feeds, organized your way. Create folders and subfolders, add custom tags, filter by read status or feed, sort by date or category. Automatic refresh keeps your subscriptions current. Discover new feeds from our curated Discover page or browse smaller independent blogs through Kagi Smallweb.
+Your feeds, organized your way. Create folders and subfolders, add custom tags, filter by read status or feed, sort by date or category. Automatic refresh keeps your subscriptions current. Find a feed, folder, or tag fast with [Search the sidebar](docs/user/sidebar-search.md). Discover new feeds from our curated Discover page or browse smaller independent blogs through Kagi Smallweb.
 
-![RSS Dashboard dashboard and organization](assets/2.8/2.8_card_view_brain.png)
+![RSS Dashboard dashboard and organization](assets/2.2/2.2_Dashboard.jpg)
 
 ## Keep What Matters
 
@@ -57,9 +57,11 @@ Import and export your subscriptions as OPML. Support for RSS, Atom, JSON feeds,
 
 ![RSS Dashboard Discover page](assets/2.2/2.2_Discover.jpg)
 
-## [Version 2.8.0](https://www.youtube.com/watch?v=4p_czLGbdaU)
+## Version 2.2.0 Demo
 
-[![Watch what's new in RSS Dashboard 2.8.0](assets/2.8/2.8_thumbnail_for_youtube_video_with_play_button.png)](https://www.youtube.com/watch?v=4p_czLGbdaU)
+Version 2.2.0 demo (core experience remains similar).
+
+[![What's New in 2.2.0?](assets/2.2/video_thumbnail/2.2_Dashboard_video_thumbnail_youtube_icon.png)](https://www.youtube.com/watch?v=Lq2TRCZlqlQ)
 
 ## Installation
 

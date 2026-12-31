@@ -7,14 +7,22 @@
 // docs/development/fixture-vault.md.
 //
 //   npm run fixture:serve
+//   node scripts/fixture-server.mjs [--port <port>] [--host <host>]
+//                                    [--log <path> | --no-log]
 //
 // Dependency-free: it uses Node's built-in http module. It serves the .html
 // pages and .gif/.png images directly inside the pages folder, plus the one
 // feed address the seed data points at, on the host and port that data uses.
+//
+// Every line it prints is also appended to `fixture-server.log` in the
+// repository root, so a manual test drive keeps a log that outlives the
+// process instead of only a terminal transcript. `--log <path>` writes
+// elsewhere, `--no-log` prints only.
 
-import { readdirSync, readFileSync } from "node:fs";
+import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { extname, join } from "node:path";
+import { Buffer } from "node:buffer";
+import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -23,6 +31,10 @@ import {
   FIXTURE_PAGES_DIR,
   FIXTURE_SERVER_HOST,
   FIXTURE_SERVER_PORT,
+  PODCAST_AUDIO_PATH,
+  PODCAST_AUDIO_SAMPLE_RATE,
+  PODCAST_AUDIO_SECONDS,
+  podcastAudioByteLength,
 } from "./generate-fixture-vault.mjs";
 
 // The committed files the server answers for, by extension, with the content
@@ -51,6 +63,95 @@ const IDENTITY_HEADERS = [
   "sec-ch-ua-mobile",
   "sec-ch-ua-platform",
 ];
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+/**
+ * Where the server appends its own log when no `--log` is given: next to the
+ * package manifest, so a test drive leaves the log beside the build it ran.
+ */
+export const DEFAULT_LOG_PATH = join(REPO_ROOT, "fixture-server.log");
+
+/** The CLI usage, printed when a flag is malformed and in the module comment. */
+export const SERVER_USAGE =
+  "usage: node scripts/fixture-server.mjs [--port <port>] [--host <host>] " +
+  "[--log <path> | --no-log]";
+
+/**
+ * Reads the command-line flags into the options `startFixtureServer` takes plus
+ * the log destination. `logPath` is the repository-root log by default and null
+ * after `--no-log`; a relative `--log` path is resolved against the working
+ * directory, as a command-line path is. Kept pure and exported, so the flags are
+ * tested without starting a server.
+ */
+export function parseServerArgs(argv = []) {
+  const options = {
+    port: undefined,
+    host: undefined,
+    logPath: DEFAULT_LOG_PATH,
+  };
+
+  const valueAfter = (index, flag) => {
+    const value = argv[index];
+    if (value === undefined || value.startsWith("--")) {
+      throw new Error(`${flag} needs a value\n${SERVER_USAGE}`);
+    }
+    return value;
+  };
+
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === "--no-log") {
+      options.logPath = null;
+    } else if (arg === "--log") {
+      options.logPath = resolve(valueAfter((index += 1), "--log"));
+    } else if (arg === "--port") {
+      const port = Number(valueAfter((index += 1), "--port"));
+      if (!Number.isInteger(port) || port < 0) {
+        throw new Error(`--port needs a port number\n${SERVER_USAGE}`);
+      }
+      options.port = port;
+    } else if (arg === "--host") {
+      options.host = valueAfter((index += 1), "--host");
+    } else {
+      throw new Error(`unknown argument: ${arg}\n${SERVER_USAGE}`);
+    }
+  }
+
+  return options;
+}
+
+/**
+ * The default sink: the terminal. It looks `console.log` up per line rather than
+ * capturing it, so a test that replaces `console.log` after the server started
+ * still receives the lines the server prints.
+ */
+function consoleLog(line) {
+  console.log(line);
+}
+
+/**
+ * The sink `main()` hands the server: every line still reaches the terminal, and
+ * also the log file when there is one. Appending synchronously per line means a
+ * stopped process has already written what it printed — the reason the log
+ * exists. A write that fails is reported, not thrown: logging must never take
+ * the server down mid-test.
+ */
+export function createRequestLog(logPath, print = consoleLog) {
+  return (line) => {
+    print(line);
+    if (!logPath) return;
+    try {
+      appendFileSync(logPath, `${line}\n`);
+    } catch (error) {
+      print(
+        `Could not append to ${logPath}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  };
+}
 
 /**
  * Maps a request path to a committed fixture file, or null when it names no
@@ -131,6 +232,142 @@ export function heavyArticleHtml(origin, kb = HEAVY_ARTICLE_DEFAULT_KB) {
   return `${html}</body></html>`;
 }
 
+/**
+ * Whether a request path names the podcast tone. A query is ignored.
+ */
+export function isPodcastAudioPath(requestPath) {
+  const [pathname = ""] = String(requestPath).split(/[?#]/);
+  return pathname === PODCAST_AUDIO_PATH;
+}
+
+/**
+ * How fast the tone is trickled by default. A podcast episode has to stay in
+ * flight long enough for a tester to start the download, play the episode, and
+ * have the transfer land mid-episode (#1929).
+ */
+export const DEFAULT_AUDIO_BYTES_PER_SECOND = 128 * 1024;
+
+let podcastAudioCache = null;
+
+/**
+ * The seeded podcast's audio: a soft tone, synthesized rather than committed, so
+ * the repository carries no binary and the length can follow the seed. It is
+ * cached, because a ten-minute PCM tone is several megabytes of samples.
+ */
+export function podcastAudioWav(seconds = PODCAST_AUDIO_SECONDS) {
+  if (seconds === PODCAST_AUDIO_SECONDS && podcastAudioCache) {
+    return podcastAudioCache;
+  }
+
+  const sampleCount = Math.floor(seconds * PODCAST_AUDIO_SAMPLE_RATE);
+  const dataSize = sampleCount * 2;
+  const buffer = Buffer.alloc(podcastAudioByteLength(seconds));
+  buffer.write("RIFF", 0, "ascii");
+  buffer.writeUInt32LE(36 + dataSize, 4);
+  buffer.write("WAVE", 8, "ascii");
+  buffer.write("fmt ", 12, "ascii");
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20);
+  buffer.writeUInt16LE(1, 22);
+  buffer.writeUInt32LE(PODCAST_AUDIO_SAMPLE_RATE, 24);
+  buffer.writeUInt32LE(PODCAST_AUDIO_SAMPLE_RATE * 2, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write("data", 36, "ascii");
+  buffer.writeUInt32LE(dataSize, 40);
+  for (let index = 0; index < sampleCount; index += 1) {
+    const sample = Math.sin(
+      (2 * Math.PI * 220 * index) / PODCAST_AUDIO_SAMPLE_RATE,
+    );
+    buffer.writeInt16LE(Math.round(sample * 3000), 44 + index * 2);
+  }
+
+  if (seconds === PODCAST_AUDIO_SECONDS) podcastAudioCache = buffer;
+  return buffer;
+}
+
+/**
+ * The byte slice a `Range` header asks for, or null when the request wants the
+ * whole body. A media element asks for ranges to seek, so answering them is what
+ * makes the seeded episode scrubbable.
+ */
+export function parseByteRange(rangeHeader, totalBytes) {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(String(rangeHeader ?? "").trim());
+  if (!match) return null;
+  const [, rawStart = "", rawEnd = ""] = match;
+  if (!rawStart && !rawEnd) return null;
+
+  const start = rawStart
+    ? Number(rawStart)
+    : Math.max(0, totalBytes - Number(rawEnd));
+  const end = rawEnd
+    ? Math.min(Number(rawEnd), totalBytes - 1)
+    : totalBytes - 1;
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+  if (start >= totalBytes) return { start, end, unsatisfiable: true };
+  if (start > end) return null;
+  return { start, end, unsatisfiable: false };
+}
+
+/** Serves the tone, honoring a byte range and trickling it at `bytesPerSecond`. */
+function sendPodcastAudio(request, response, bytesPerSecond, log = consoleLog) {
+  const rangeHeader = request.headers.range ?? "(whole body)";
+  const stamp = new Date().toISOString();
+  const body = podcastAudioWav();
+  const range = parseByteRange(request.headers.range, body.byteLength);
+  if (range?.unsatisfiable) {
+    response.writeHead(416, {
+      "content-range": `bytes */${body.byteLength}`,
+      "content-length": "0",
+    });
+    response.end();
+    log(
+      `GET ${request.url ?? ""} -> 416 (fixture podcast audio, range=${rangeHeader}) at ${stamp}`,
+    );
+    return;
+  }
+
+  const start = range?.start ?? 0;
+  const end = range?.end ?? body.byteLength - 1;
+  const slice = body.subarray(start, end + 1);
+  const headers = {
+    "content-type": "audio/wav",
+    "content-length": String(slice.byteLength),
+    "accept-ranges": "bytes",
+  };
+  if (range) {
+    headers["content-range"] = `bytes ${start}-${end}/${body.byteLength}`;
+  }
+  response.writeHead(range ? 206 : 200, headers);
+  // The range makes the request self-describing: a media element asks for a
+  // bounded window, while the downloader asks for chunks of at most 4 MiB.
+  log(
+    `GET ${request.url ?? ""} -> ${range ? 206 : 200} (fixture podcast audio, ${slice.byteLength} bytes, range=${rangeHeader}) at ${stamp}`,
+  );
+
+  if (!Number.isFinite(bytesPerSecond) || bytesPerSecond <= 0) {
+    response.end(slice);
+    return;
+  }
+
+  // Roughly ten writes a second, so a transfer that should take a minute does,
+  // and a client that stops early (a seek, a canceled download) stops it.
+  const chunkBytes = Math.max(1024, Math.floor(bytesPerSecond / 10));
+  let offset = 0;
+  const writeNext = () => {
+    if (response.writableEnded || response.destroyed) return;
+    const chunk = slice.subarray(offset, offset + chunkBytes);
+    offset += chunk.byteLength;
+    response.write(chunk);
+    if (offset >= slice.byteLength) {
+      response.end();
+      return;
+    }
+    setTimeout(writeNext, 100);
+  };
+  writeNext();
+}
+
 /** The servable files directly inside the pages folder, read per request. */
 function listFixtureFiles() {
   try {
@@ -195,8 +432,15 @@ export function fixtureFeedXml(origin) {
 </rss>`;
 }
 
-/** A server that answers each request from the fixture pages folder. */
-export function createFixtureServer() {
+/**
+ * A server that answers each request from the fixture pages folder. `log` is
+ * where the line for each request goes: `console.log` unless a caller passes its
+ * own sink (a test, or the file-teeing log `main()` builds).
+ */
+export function createFixtureServer({
+  audioBytesPerSecond = DEFAULT_AUDIO_BYTES_PER_SECOND,
+  log = consoleLog,
+} = {}) {
   return createServer((request, response) => {
     const requestPath = request.url ?? "/";
     const host =
@@ -210,8 +454,8 @@ export function createFixtureServer() {
         "content-length": String(Buffer.byteLength(body)),
       });
       response.end(body);
-      console.log(`GET ${requestPath} -> 200 (fixture feed)`);
-      console.log(describeRequestIdentity(request.headers));
+      log(`GET ${requestPath} -> 200 (fixture feed)`);
+      log(describeRequestIdentity(request.headers));
       return;
     }
 
@@ -222,7 +466,12 @@ export function createFixtureServer() {
         "content-length": String(Buffer.byteLength(body)),
       });
       response.end(body);
-      console.log(`GET ${requestPath} -> 200 (heavy article page)`);
+      log(`GET ${requestPath} -> 200 (heavy article page)`);
+      return;
+    }
+
+    if (request.method === "GET" && isPodcastAudioPath(requestPath)) {
+      sendPodcastAudio(request, response, audioBytesPerSecond, log);
       return;
     }
 
@@ -241,8 +490,8 @@ export function createFixtureServer() {
       "content-length": String(body.byteLength),
     });
     response.end(body);
-    console.log(`GET ${requestPath} -> 200 (${file.name})`);
-    console.log(describeRequestIdentity(request.headers));
+    log(`GET ${requestPath} -> 200 (${file.name})`);
+    log(describeRequestIdentity(request.headers));
   });
 }
 
@@ -250,8 +499,10 @@ export function createFixtureServer() {
 export function startFixtureServer({
   port = FIXTURE_SERVER_PORT,
   host = FIXTURE_SERVER_HOST,
+  audioBytesPerSecond = DEFAULT_AUDIO_BYTES_PER_SECOND,
+  log = consoleLog,
 } = {}) {
-  const server = createFixtureServer();
+  const server = createFixtureServer({ audioBytesPerSecond, log });
   return new Promise((resolve, reject) => {
     const onError = (error) => reject(error);
     server.once("error", onError);
@@ -264,17 +515,26 @@ export function startFixtureServer({
 
 async function main() {
   try {
-    const server = await startFixtureServer();
+    const {
+      port: requestedPort,
+      host,
+      logPath,
+    } = parseServerArgs(process.argv.slice(2));
+    const log = createRequestLog(logPath);
+    const server = await startFixtureServer({ port: requestedPort, host, log });
     const address = server.address();
     const port =
       address && typeof address === "object"
         ? address.port
         : FIXTURE_SERVER_PORT;
-    console.log(
+    log(
       `Serving fixture pages from ${FIXTURE_PAGES_DIR}\n` +
         `  http://${FIXTURE_SERVER_HOST}:${port}/${EMPTY_DESCRIPTION_PAGE}\n` +
         `  http://${FIXTURE_SERVER_HOST}:${port}${FIXTURE_FEED_PATH}\n` +
         "Each request prints the identity headers it carried.\n" +
+        (logPath
+          ? `Logging to ${logPath}\n`
+          : "Not writing a log file (--no-log).\n") +
         "Press Ctrl+C to stop.",
     );
   } catch (error) {

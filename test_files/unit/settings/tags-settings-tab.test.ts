@@ -16,6 +16,7 @@ import {
   ApplyTagDefaultsModal,
   ConfirmActionModal,
 } from "../../../src/settings/modals/settings-modals";
+import { TagDeletionConfirmationModal } from "../../../src/modals/tag-deletion-confirmation";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 import type RssDashboardPlugin from "../../../main";
 
@@ -45,6 +46,16 @@ function stubConfirm(result: boolean): void {
   vi.spyOn(ConfirmActionModal.prototype, "waitForClose").mockResolvedValue(
     result,
   );
+}
+
+function stubTagDeleteConfirm(result: boolean): void {
+  vi.spyOn(TagDeletionConfirmationModal.prototype, "open").mockImplementation(
+    () => {},
+  );
+  vi.spyOn(
+    TagDeletionConfirmationModal.prototype,
+    "waitForClose",
+  ).mockResolvedValue(result);
 }
 
 function getSettingByName(containerEl: HTMLElement, name: string): HTMLElement {
@@ -652,7 +663,7 @@ describe("renderTagsSettingsTab()", () => {
     const settings = cloneSettings();
     settings.availableTags = [{ name: "tag1", color: "#000000" }];
     const onRefresh = vi.fn();
-    stubConfirm(true);
+    stubTagDeleteConfirm(true);
 
     const plugin = {
       app: obsidian.App.createMock(),
@@ -680,7 +691,7 @@ describe("renderTagsSettingsTab()", () => {
     const settings = cloneSettings();
     settings.availableTags = [{ name: "tag1", color: "#000000" }];
     const onRefresh = vi.fn();
-    stubConfirm(false);
+    stubTagDeleteConfirm(false);
 
     const plugin = {
       app: obsidian.App.createMock(),
@@ -951,6 +962,17 @@ describe("renderTagsSettingsTab()", () => {
         ]),
         makeFeedWithTags("https://b.example/feed", [["Video"], []]),
       ];
+      settings.feeds[0].customTags = ["Video", "News"];
+      settings.folders = [
+        {
+          name: "Tech",
+          subfolders: [],
+          autoTags: [{ name: "Video", color: "#d04747" }],
+        } as Folder,
+      ];
+      settings.media.defaultVideoTag = "Video";
+      settings.media.defaultVideoTags = ["Video", "News"];
+      settings.dashboardMultiFilters.tagFilters = ["Video", "News"];
       const trigger = vi.fn();
       const plugin = {
         app: { ...obsidian.App.createMock(), workspace: { trigger } },
@@ -959,7 +981,7 @@ describe("renderTagsSettingsTab()", () => {
         refreshOpenTagColorViews: vi.fn(async () => {}),
       } as unknown as RssDashboardPlugin;
       const onRefresh = vi.fn();
-      stubConfirm(true);
+      stubTagDeleteConfirm(true);
       renderTagsSettingsTab(containerEl, plugin, onRefresh);
       return { containerEl, settings, plugin, onRefresh, trigger };
     }
@@ -982,8 +1004,40 @@ describe("renderTagsSettingsTab()", () => {
         feed.items.map((item) => (item.tags ?? []).map((t) => t.name)),
       );
       expect(assigned).toEqual([["News"], ["News"], [], []]);
+      expect(settings.feeds[0].customTags).toEqual(["News"]);
+      expect(settings.folders[0].autoTags).toEqual([]);
+      expect(settings.media.defaultVideoTag).toBe("");
+      expect(settings.media.defaultVideoTags).toEqual(["News"]);
+      expect(settings.dashboardMultiFilters.tagFilters).toEqual(["News"]);
       expect(plugin.saveSettings).toHaveBeenCalled();
       expect(onRefresh).toHaveBeenCalled();
+    });
+
+    it("leaves every stored reference unchanged when deletion is cancelled", async () => {
+      const { containerEl, settings, plugin } = renderWithTags();
+      vi.spyOn(
+        TagDeletionConfirmationModal.prototype,
+        "waitForClose",
+      ).mockResolvedValue(false);
+
+      clickDelete(containerEl, "Video");
+      await flushPromises();
+
+      expect(settings.availableTags.map((tag) => tag.name)).toEqual([
+        "Video",
+        "News",
+      ]);
+      expect(settings.feeds[0].customTags).toEqual(["Video", "News"]);
+      expect(settings.folders[0].autoTags).toEqual([
+        { name: "Video", color: "#d04747" },
+      ]);
+      expect(settings.media.defaultVideoTag).toBe("Video");
+      expect(settings.media.defaultVideoTags).toEqual(["Video", "News"]);
+      expect(settings.dashboardMultiFilters.tagFilters).toEqual([
+        "Video",
+        "News",
+      ]);
+      expect(plugin.saveSettings).not.toHaveBeenCalled();
     });
 
     it("tells open views so an inline Reader drops the deleted chip", async () => {
@@ -1017,7 +1071,7 @@ describe("renderTagsSettingsTab()", () => {
         saveSettings: vi.fn(async () => {}),
         refreshOpenTagColorViews: vi.fn(async () => {}),
       } as unknown as RssDashboardPlugin;
-      stubConfirm(true);
+      stubTagDeleteConfirm(true);
       renderTagsSettingsTab(containerEl, plugin, vi.fn());
 
       clickDelete(containerEl, "Video");

@@ -133,6 +133,52 @@ describe("loadAndNormalizeSettings", () => {
     expect(valid.defaultAutoDeleteDuration).toBe(7);
   });
 
+  it("defaults and validates global and per-feed refresh timeouts", () => {
+    expect(
+      loadAndNormalizeSettings(rawSettings({})).feedRefreshTimeoutSeconds,
+    ).toBe(30);
+    expect(
+      loadAndNormalizeSettings(rawSettings({ feedRefreshTimeoutSeconds: 0 }))
+        .feedRefreshTimeoutSeconds,
+    ).toBe(0);
+    expect(
+      loadAndNormalizeSettings(rawSettings({ feedRefreshTimeoutSeconds: 121 }))
+        .feedRefreshTimeoutSeconds,
+    ).toBe(30);
+
+    const validOverride = loadAndNormalizeSettings(
+      rawSettings({
+        feeds: [
+          {
+            title: "Example",
+            url: "https://example.com/feed.xml",
+            folder: "RSS",
+            items: [],
+            lastUpdated: 0,
+            refreshTimeoutSeconds: 5,
+          },
+        ],
+      }),
+    );
+    expect(validOverride.feeds[0]?.refreshTimeoutSeconds).toBe(5);
+
+    const invalidOverride = loadAndNormalizeSettings(
+      rawSettings({
+        feeds: [
+          {
+            title: "Example",
+            url: "https://example.com/feed.xml",
+            folder: "RSS",
+            items: [],
+            lastUpdated: 0,
+            refreshTimeoutSeconds: 4,
+          },
+        ],
+      }),
+    );
+    expect(invalidOverride.feeds[0]?.refreshTimeoutSeconds).toBeUndefined();
+  });
+
   it("defaults the four retention-protection booleans when they are not booleans", () => {
     const malformed = loadAndNormalizeSettings(
       rawSettings({

@@ -1541,9 +1541,9 @@ describe("settings store (issue #563)", () => {
 
       await expect(plugin.onload()).resolves.toBeUndefined();
 
-      // The workspace's active-leaf-change handler and the two tag chip
+      // The import announcer, active-leaf-change handler and the two tag chip
       // radius listeners (radius changed, window opened).
-      expect(registerEvent).toHaveBeenCalledTimes(3);
+      expect(registerEvent).toHaveBeenCalledTimes(4);
     });
   });
 

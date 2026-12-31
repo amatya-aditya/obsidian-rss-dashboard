@@ -1,25 +1,49 @@
-import { describe, expect, it } from "vitest";
+import { spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { execPath } from "node:process";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { runInNewContext } from "node:vm";
+
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  CANVASES,
   CdpError,
   DEFAULT_PORTS,
+  LAYOUT_BREAKPOINTS,
   assessCompanionTarget,
   assessVaultOwnership,
   assertWebSocket,
   assertClickGuard,
+  assertEnablePluginGuard,
+  assertPluginBuildGuard,
+  buildEnablePluginScript,
+  buildPluginBuildScript,
   buildPrepareScript,
   choosePort,
   connect,
   clickElement,
+  convergeWindowSize,
+  touchQuerySummary,
+  describeViewport,
+  focusResultError,
+  focusScript,
+  focusTarget,
   isObsidianVaultTarget,
   normalizeVaultPath,
   parseArgs,
   parseBatch,
+  parseCanvasSpec,
   parseDevToolsActivePort,
   parseKeySpec,
   parseSettingsTitle,
+  parseShotArgs,
   pollUntilReady,
   renderValue,
+  runningVersionFromProbe,
   selectSettingsTarget,
   selectSettingsTargets,
   selectStarterTargets,
@@ -259,6 +283,67 @@ describe("obsidian-cdp parseArgs", () => {
     expect(() => parseArgs(["--keep-left", "targets"], noEnv)).toThrow(
       CdpError,
     );
+  });
+
+  it("reads the enable-plugin command", () => {
+    const options = parseArgs(["enable-plugin"], noEnv);
+    expect(options.command).toBe("enable-plugin");
+    expect(options.args).toEqual([]);
+  });
+
+  it("rejects enable-plugin misuse", () => {
+    expect(() => parseArgs(["enable-plugin", "extra"], noEnv)).toThrow(
+      CdpError,
+    );
+    expect(() => parseArgs(["--settings", "enable-plugin"], noEnv)).toThrow(
+      CdpError,
+    );
+  });
+
+  it("reads the read-only plugin-build command", () => {
+    const options = parseArgs(["plugin-build"], noEnv);
+    expect(options.command).toBe("plugin-build");
+    expect(options.args).toEqual([]);
+  });
+
+  it("rejects plugin-build misuse", () => {
+    expect(() => parseArgs(["plugin-build", "extra"], noEnv)).toThrow(CdpError);
+    expect(() => parseArgs(["--settings", "plugin-build"], noEnv)).toThrow(
+      CdpError,
+    );
+  });
+
+  it("reads the shot command's optional --focus selector", () => {
+    expect(parseArgs(["shot", "out.png"], noEnv).focus).toBeUndefined();
+    expect(
+      parseArgs(["shot", "out.png", "--focus", ".episode-row"], noEnv),
+    ).toMatchObject({
+      command: "shot",
+      args: ["out.png"],
+      focus: ".episode-row",
+    });
+    expect(
+      parseArgs(["shot", "out.png", "--focus=.episode-row"], noEnv).focus,
+    ).toBe(".episode-row");
+    expect(
+      parseArgs(["--focus", ".episode-row", "shot", "out.png"], noEnv).focus,
+    ).toBe(".episode-row");
+  });
+
+  it("rejects --focus without a selector, or outside shot", () => {
+    expect(() => parseArgs(["shot", "out.png", "--focus"], noEnv)).toThrow(
+      /--focus needs a value/,
+    );
+    expect(() => parseArgs(["shot", "out.png", "--focus="], noEnv)).toThrow(
+      /--focus needs a value/,
+    );
+    expect(() => parseArgs(["--focus", "", "shot", "out.png"], noEnv)).toThrow(
+      /--focus needs a value/,
+    );
+    expect(() => parseArgs(["targets", "--focus", ".x"], noEnv)).toThrow(
+      /shot command only/,
+    );
+    expect(() => parseArgs(["repl", "--focus", ".x"], noEnv)).toThrow(/@shot/);
   });
 
   it("recognises help", () => {
@@ -821,6 +906,89 @@ describe("obsidian-cdp prepare-vault", () => {
   });
 });
 
+describe("obsidian-cdp enable-plugin", () => {
+  it("requires a vault expectation and a pinned profile", () => {
+    expect(() =>
+      assertEnablePluginGuard({ expectVault: FIXTURE_VAULT }, false),
+    ).toThrow(/pass --profile/);
+    expect(() => assertEnablePluginGuard({ expectVault: "" }, true)).toThrow(
+      /pass --expect-vault/,
+    );
+    expect(() =>
+      assertEnablePluginGuard({ expectVault: FIXTURE_VAULT }, true),
+    ).not.toThrow();
+  });
+
+  it("does not start a second plugin load after trusting the vault", () => {
+    const trust = {
+      textContent: "Trust author and enable plugins",
+      click: vi.fn(),
+    };
+    const app = {
+      plugins: {
+        plugins: {},
+        setEnable: vi.fn(),
+        loadManifests: vi.fn(),
+        enablePluginAndSave: vi.fn(),
+      },
+    };
+    const document = { querySelectorAll: () => [trust] };
+
+    const result = runInNewContext(buildEnablePluginScript(), {
+      app,
+      document,
+    });
+
+    expect(trust.click).toHaveBeenCalledOnce();
+    expect(app.plugins.setEnable).not.toHaveBeenCalled();
+    expect(app.plugins.loadManifests).not.toHaveBeenCalled();
+    expect(app.plugins.enablePluginAndSave).not.toHaveBeenCalled();
+    expect(result.trustClicked).toBe(true);
+  });
+
+  it("turns community plugins on and enables ours when no trust prompt is open", () => {
+    const script = buildEnablePluginScript();
+    expect(script).toContain("app.plugins.setEnable(true)");
+    expect(script).toContain("app.plugins.loadManifests()");
+    expect(script).toContain('enablePluginAndSave("rss-dashboard")');
+    expect(script).toContain('Boolean(app.plugins.plugins["rss-dashboard"])');
+    // evaluate does not await a promise in repl mode, so the result is sync.
+    expect(script).toContain("return { enabled: enabled() };");
+  });
+
+  it("leaves the Settings window for prepare-vault to close", () => {
+    expect(buildEnablePluginScript()).not.toContain("app.setting.close()");
+  });
+});
+
+describe("obsidian-cdp plugin-build", () => {
+  it("requires a vault expectation and a pinned profile", () => {
+    expect(() =>
+      assertPluginBuildGuard({ expectVault: FIXTURE_VAULT }, false),
+    ).toThrow(/pass --profile/);
+    expect(() => assertPluginBuildGuard({ expectVault: "" }, true)).toThrow(
+      /pass --expect-vault/,
+    );
+    expect(() =>
+      assertPluginBuildGuard({ expectVault: FIXTURE_VAULT }, true),
+    ).not.toThrow();
+  });
+
+  it("reports the instance and the text of the running onload", () => {
+    const script = buildPluginBuildScript();
+    expect(script).toContain('app.plugins.plugins["rss-dashboard"]');
+    expect(script).toContain("Boolean(plugin)");
+    expect(script).toContain("Function.prototype.toString.call(plugin.onload)");
+    expect(script).toContain('typeof plugin?.onload === "function"');
+  });
+
+  it("does not close or change anything", () => {
+    const script = buildPluginBuildScript();
+    expect(script).not.toContain("setEnable");
+    expect(script).not.toContain("app.setting.close()");
+  });
+});
+
 describe("obsidian-cdp parseDevToolsActivePort", () => {
   it("reads the bound port from the first line", () => {
     expect(parseDevToolsActivePort("9333\n/devtools/browser/abc\n")).toBe(9333);
@@ -919,6 +1087,159 @@ describe("obsidian-cdp renderValue", () => {
   });
 });
 
+describe("obsidian-cdp parseShotArgs", () => {
+  it("reads a path on its own", () => {
+    expect(parseShotArgs("out.png")).toEqual({ path: "out.png" });
+    expect(parseShotArgs("  shots/dashboard.png  ")).toEqual({
+      path: "shots/dashboard.png",
+    });
+  });
+
+  it("reads --focus in both forms, keeping spaces in the selector", () => {
+    expect(parseShotArgs("out.png --focus .episode-row")).toEqual({
+      path: "out.png",
+      focus: ".episode-row",
+    });
+    expect(parseShotArgs("out.png --focus=.episode-row")).toEqual({
+      path: "out.png",
+      focus: ".episode-row",
+    });
+    expect(
+      parseShotArgs("out.png --focus details.episodes .episode-row"),
+    ).toEqual({ path: "out.png", focus: "details.episodes .episode-row" });
+  });
+
+  it("rejects a missing path, a missing selector, and a selector-only line", () => {
+    expect(() => parseShotArgs("")).toThrow(/output path/);
+    expect(() => parseShotArgs("--focus .x")).toThrow(/output path/);
+    expect(() => parseShotArgs("out.png --focus")).toThrow(
+      /needs a selector value/,
+    );
+    expect(() => parseShotArgs("out.png --focus=")).toThrow(
+      /needs a selector value/,
+    );
+  });
+});
+
+describe("obsidian-cdp focus target", () => {
+  type FocusResult = { matched?: boolean; selector?: string; opened?: number };
+
+  it("opens a collapsed details ancestor and scrolls the settled layout into view", () => {
+    const details = { tagName: "DETAILS", open: false, parentElement: null };
+    const element = {
+      tagName: "DIV",
+      parentElement: details,
+      getBoundingClientRect: vi.fn(),
+      scrollIntoView: vi.fn(),
+    };
+
+    const value = focusTarget(element, ".episode-row") as FocusResult;
+
+    expect(details.open).toBe(true);
+    // The layout read is what makes the scroll land after the details reopened.
+    expect(element.getBoundingClientRect).toHaveBeenCalled();
+    expect(element.scrollIntoView).toHaveBeenCalledWith({
+      block: "center",
+      inline: "nearest",
+    });
+    expect(element.scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(value).toEqual({
+      matched: true,
+      selector: ".episode-row",
+      opened: 1,
+    });
+  });
+
+  it("leaves an already open details ancestor alone", () => {
+    const details = { tagName: "DETAILS", open: true, parentElement: null };
+    const element = {
+      tagName: "DIV",
+      parentElement: details,
+      getBoundingClientRect: vi.fn(),
+      scrollIntoView: vi.fn(),
+    };
+
+    const value = focusTarget(element, ".episode-row") as FocusResult;
+
+    expect(details.open).toBe(true);
+    expect(value).toMatchObject({ matched: true, opened: 0 });
+  });
+
+  it("reports a selector that matched nothing as a failure naming it", () => {
+    const value = { matched: false, selector: ".missing" };
+
+    expect(focusResultError(".missing", value)).toBeInstanceOf(CdpError);
+    expect(focusResultError(".missing", value)?.message).toBe(
+      "shot: --focus selector matched nothing: .missing",
+    );
+  });
+
+  it("reads the JSON text the page script returns", () => {
+    expect(
+      focusResultError(".x", JSON.stringify({ matched: true, opened: 0 })),
+    ).toBeUndefined();
+    expect(
+      focusResultError(".x", JSON.stringify({ matched: false }))?.message,
+    ).toBe("shot: --focus selector matched nothing: .x");
+    expect(focusResultError(".x", "not json")?.message).toMatch(
+      /unexpected result/,
+    );
+  });
+
+  it("accepts only a matched result", () => {
+    expect(focusResultError(".x", { matched: true })).toBeUndefined();
+    expect(focusResultError(".x", undefined)?.message).toMatch(
+      /could not be applied to \.x/,
+    );
+  });
+
+  it("builds a page script that queries the selector and calls the target", () => {
+    const script = focusScript(".episode-row");
+
+    expect(script).toContain('document.querySelector(".episode-row")');
+    expect(script).toContain("scrollIntoView");
+    expect(script).toContain("DETAILS");
+  });
+
+  it("runs the emitted page script in a bare context, so a module-scope leak fails here", () => {
+    // The page script embeds focusTarget by source. Running it in a fresh
+    // context is what catches a helper or constant it can no longer reach.
+    const scrollIntoView = vi.fn();
+    const details = { tagName: "DETAILS", open: false, parentElement: null };
+    const element = {
+      tagName: "DIV",
+      parentElement: details,
+      getBoundingClientRect: () => ({ top: 0, bottom: 1 }),
+      scrollIntoView,
+    };
+    const value = runInNewContext(focusScript(".episode-list-row"), {
+      document: {
+        querySelector: (selector: string) =>
+          selector === ".episode-list-row" ? element : null,
+      },
+    });
+
+    expect(JSON.parse(value as string)).toEqual({
+      matched: true,
+      selector: ".episode-list-row",
+      opened: 1,
+    });
+    expect(details.open).toBe(true);
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports an unmatched selector from the emitted script rather than capturing", () => {
+    const value = runInNewContext(focusScript(".missing"), {
+      document: { querySelector: () => null },
+    });
+
+    expect(JSON.parse(value as string)).toEqual({
+      matched: false,
+      selector: ".missing",
+    });
+  });
+});
+
 describe("obsidian-cdp parseBatch", () => {
   it("reads a single-line eval", () => {
     expect(parseBatch("@eval 1 + 1")).toEqual([
@@ -983,6 +1304,21 @@ describe("obsidian-cdp parseBatch", () => {
 
   it("rejects an argument on the vault step", () => {
     expect(() => parseBatch("@vault my-vault")).toThrow(CdpError);
+  });
+
+  it("reads a shot with a --focus selector", () => {
+    expect(parseBatch("@shot out.png --focus .episode-row")).toEqual([
+      { kind: "shot", path: "out.png", focus: ".episode-row" },
+    ]);
+    expect(parseBatch("@shot out.png")).toEqual([
+      { kind: "shot", path: "out.png" },
+    ]);
+  });
+
+  it("rejects a shot whose --focus has no selector", () => {
+    expect(() => parseBatch("@shot out.png --focus")).toThrow(
+      /needs a selector value/,
+    );
   });
 
   it("rejects stray, unknown, or incomplete steps", () => {
@@ -1284,5 +1620,523 @@ describe("obsidian-cdp connect", () => {
       }),
     });
     await expect(pending).resolves.toEqual({ type: "number", value: 1 });
+  });
+});
+
+describe("obsidian-cdp viewport canvas", () => {
+  it("resolves a named canvas and an explicit size", () => {
+    expect(parseCanvasSpec("desktop")).toMatchObject({
+      name: "desktop",
+      width: 1440,
+      height: 900,
+    });
+    expect(parseCanvasSpec("PHONE")).toMatchObject({
+      name: "phone",
+      width: 390,
+      height: 844,
+    });
+    expect(parseCanvasSpec("1280x800")).toMatchObject({
+      width: 1280,
+      height: 800,
+    });
+  });
+
+  it("refuses a size it cannot use, naming the shapes it accepts", () => {
+    expect(() => parseCanvasSpec("huge")).toThrow(/Unknown viewport/);
+    expect(() => parseCanvasSpec("1440")).toThrow(/WIDTHxHEIGHT/);
+  });
+
+  it("puts the default desktop canvas inside a band, not on a breakpoint", () => {
+    const viewport = describeViewport({
+      width: 1440,
+      height: 900,
+      devicePixelRatio: 2,
+    });
+
+    expect(viewport.band).toBe("1400-1600");
+    expect(viewport.onEdge).toBe(false);
+    expect(LAYOUT_BREAKPOINTS).toContain(1024);
+  });
+
+  it("names the band a narrow desktop capture actually fell into", () => {
+    // #732 captured a "desktop" row at 1023 CSS px, one pixel inside the
+    // <=1024 group, while another row ran at 1499 px.
+    expect(
+      describeViewport({ width: 1023, height: 800, devicePixelRatio: 2 }),
+    ).toMatchObject({
+      band: "920-1024",
+      onEdge: false,
+    });
+    expect(
+      describeViewport({ width: 1024, height: 800, devicePixelRatio: 2 }),
+    ).toMatchObject({
+      band: "1024",
+      onEdge: true,
+    });
+    expect(
+      describeViewport({ width: 1499, height: 1000, devicePixelRatio: 2 }).band,
+    ).toBe("1400-1600");
+  });
+
+  it("reads back the hover and pointer media features a capture had", () => {
+    // A phone reports hover: none / pointer: coarse; setEmulatedMedia alone
+    // cannot fake them, so the viewport line has to report what was measured.
+    const viewport = describeViewport({
+      width: 390,
+      height: 844,
+      devicePixelRatio: 1,
+      hover: "none",
+      pointer: "coarse",
+    });
+
+    expect(viewport).toMatchObject({ hover: "none", pointer: "coarse" });
+    expect(touchQuerySummary(viewport)).toBe(", hover none, pointer coarse");
+    expect(
+      touchQuerySummary({ width: 1440, height: 900, devicePixelRatio: 1 }),
+    ).toBe("");
+  });
+
+  it("keeps the phone canvas in phone territory", () => {
+    expect(CANVASES.phone.width).toBe(390);
+    expect(
+      describeViewport({ width: 390, height: 844, devicePixelRatio: 2 }).band,
+    ).toBe("380-400");
+  });
+});
+
+describe("obsidian-cdp running version", () => {
+  it("prefers a version the app exposes over the window title", () => {
+    expect(
+      runningVersionFromProbe({
+        title: ".fixture-vault - Obsidian v1.14.4",
+        version: "1.15.0",
+      }),
+    ).toMatchObject({ version: "1.15.0", source: "version" });
+  });
+
+  it("falls back to the window title, which Obsidian versions", () => {
+    expect(
+      runningVersionFromProbe({ title: ".fixture-vault - Obsidian v1.15.0" }),
+    ).toMatchObject({ version: "1.15.0", source: "title" });
+    expect(
+      runningVersionFromProbe({
+        title: "Settings - .fixture-vault - Obsidian 1.15.0",
+      }),
+    ).toMatchObject({ version: "1.15.0", source: "title" });
+  });
+
+  it("reports no version rather than inventing one", () => {
+    expect(runningVersionFromProbe({ title: "Obsidian" })).toMatchObject({
+      version: undefined,
+      source: undefined,
+    });
+    expect(runningVersionFromProbe({})).toMatchObject({ version: undefined });
+  });
+});
+
+describe("obsidian-cdp viewport and version commands", () => {
+  it("reads a viewport command and its size", () => {
+    expect(parseArgs(["viewport", "desktop"], noEnv)).toMatchObject({
+      command: "viewport",
+      args: ["desktop"],
+    });
+    expect(parseArgs(["viewport"], noEnv).args).toEqual([]);
+    expect(parseArgs(["version"], noEnv).command).toBe("version");
+  });
+
+  it("rejects an unknown size and a version argument", () => {
+    expect(() => parseArgs(["viewport", "wide"], noEnv)).toThrow(
+      /Unknown viewport/,
+    );
+    expect(() => parseArgs(["viewport", "1.15.0"], noEnv)).toThrow(
+      /Unknown viewport/,
+    );
+    expect(() => parseArgs(["version", "extra"], noEnv)).toThrow(
+      /takes no argument/,
+    );
+  });
+
+  it("rejects --settings where it cannot apply", () => {
+    expect(() =>
+      parseArgs(["--settings", "viewport", "desktop"], noEnv),
+    ).toThrow(/does not apply to viewport/);
+  });
+});
+
+describe("obsidian-cdp @viewport step", () => {
+  it("reads an emulated canvas and a real-window canvas", () => {
+    const steps = parseBatch("@viewport desktop\n@viewport window 1280x800");
+
+    expect(steps[0]).toMatchObject({
+      kind: "viewport",
+      mechanism: "emulate",
+      canvas: { width: 1440, height: 900 },
+    });
+    expect(steps[1]).toMatchObject({
+      kind: "viewport",
+      mechanism: "window",
+      canvas: { width: 1280, height: 800 },
+    });
+  });
+
+  it("refuses a step with no size", () => {
+    expect(() => parseBatch("@viewport")).toThrow(/needs a size/);
+    expect(() => parseBatch("@viewport window")).toThrow(/needs a size/);
+  });
+});
+
+const TEST_DIR = dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = resolve(TEST_DIR, "..", "..");
+const SCRIPT_PATH = join(ROOT_DIR, "scripts", "obsidian-cdp.mjs");
+
+const temporaryProfiles: string[] = [];
+
+afterEach(() => {
+  for (const directory of temporaryProfiles.splice(0)) {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+function makeProfile(): string {
+  const directory = mkdtempSync(join(tmpdir(), "rss-dashboard-cdp-profile-"));
+  temporaryProfiles.push(directory);
+  return directory;
+}
+
+type CliResult = { status: number | null; stdout: string; stderr: string };
+
+function runCli(args: string[], env?: NodeJS.ProcessEnv): Promise<CliResult> {
+  return new Promise((done, reject) => {
+    const child = spawn(execPath, [SCRIPT_PATH, ...args], {
+      stdio: ["ignore", "pipe", "pipe"],
+      env: env ? { ...process.env, ...env } : process.env,
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout?.setEncoding("utf8");
+    child.stderr?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => {
+      stdout += chunk;
+    });
+    child.stderr?.on("data", (chunk: string) => {
+      stderr += chunk;
+    });
+    child.on("error", reject);
+    child.on("close", (status) => done({ status, stdout, stderr }));
+  });
+}
+
+describe("convergeWindowSize", () => {
+  it("asks again for the pixel a short resize did not deliver", async () => {
+    const requests: { width: number; height: number }[] = [];
+
+    const viewport = await convergeWindowSize(
+      { width: 1440, height: 900 },
+      async (request) => {
+        requests.push(request);
+        // Electron's resizeTo set the viewport, but returned one CSS pixel
+        // less horizontally at devicePixelRatio 2.
+        return { width: request.width - 1, height: request.height };
+      },
+    );
+
+    expect(viewport).toEqual({ width: 1440, height: 900 });
+    expect(requests).toEqual([
+      { width: 1440, height: 900 },
+      { width: 1441, height: 900 },
+    ]);
+  });
+
+  it("stops after one attempt when the requested size lands", async () => {
+    const apply = vi.fn(async (request: { width: number; height: number }) => ({
+      ...request,
+    }));
+
+    const viewport = await convergeWindowSize(
+      { width: 1440, height: 900 },
+      apply,
+    );
+
+    expect(viewport).toEqual({ width: 1440, height: 900 });
+    expect(apply).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns what it measured instead of looping when the window will not resize", async () => {
+    const apply = vi.fn(async () => ({ width: 799, height: 651 }));
+
+    const viewport = await convergeWindowSize(
+      { width: 1440, height: 900 },
+      apply,
+    );
+
+    expect(viewport).toEqual({ width: 799, height: 651 });
+    expect(apply).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("obsidian-cdp enable-plugin command", () => {
+  it("enables the plugin with one side effect over the command boundary", async () => {
+    const profile = makeProfile();
+    const expectedVault = join(profile, "vault");
+    const statePath = join(profile, "fake-cdp-state.json");
+    const preloadPath = join(profile, "fake-websocket.mjs");
+    writeFileSync(
+      preloadPath,
+      `import { writeFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+const state = { enableCalls: 0 };
+const persist = () => writeFileSync(
+  process.env.RSS_CDP_TEST_STATE_PATH,
+  JSON.stringify(state),
+);
+persist();
+const plugins = {
+  plugins: {},
+  setEnable() { return Promise.resolve(); },
+  loadManifests() { return Promise.resolve(); },
+  enablePluginAndSave(id) {
+    state.enableCalls += 1;
+    persist();
+    return new Promise((resolve) => setTimeout(() => {
+      this.plugins[id] = {};
+      persist();
+      resolve();
+    }, 25));
+  },
+};
+const context = {
+  app: {
+    plugins,
+    vault: { adapter: { getBasePath: () => process.env.RSS_CDP_TEST_VAULT_PATH } },
+  },
+  document: { querySelectorAll: () => [] },
+  setTimeout,
+};
+globalThis.WebSocket = class FakeWebSocket {
+  listeners = new Map();
+  constructor() { queueMicrotask(() => this.emit("open")); }
+  addEventListener(type, listener) {
+    const listeners = this.listeners.get(type) ?? [];
+    listeners.push(listener);
+    this.listeners.set(type, listeners);
+  }
+  emit(type, event = {}) {
+    for (const listener of this.listeners.get(type) ?? []) listener(event);
+  }
+  send(payload) {
+    const request = JSON.parse(payload);
+    const expression = request.params.expression;
+    const value = runInNewContext(expression, context);
+    persist();
+    const type = value === null ? "object" : typeof value;
+    queueMicrotask(() => this.emit("message", {
+      data: JSON.stringify({
+        id: request.id,
+        result: { result: { type, value } },
+      }),
+    }));
+  }
+  close() { this.emit("close"); }
+};
+`,
+    );
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.end(
+        JSON.stringify([
+          page({
+            title: "vault - Obsidian 1.15.1",
+            webSocketDebuggerUrl: "ws://127.0.0.1:1/devtools/page/page-1",
+          }),
+        ]),
+      );
+    });
+    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+    const address = server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    writeFileSync(
+      join(profile, "DevToolsActivePort"),
+      `${port}\n/devtools/browser/fake-cdp\n`,
+    );
+
+    try {
+      const nodeOptions = [
+        process.env.NODE_OPTIONS,
+        `--import=${pathToFileURL(preloadPath).href}`,
+      ]
+        .filter(Boolean)
+        .join(" ");
+      const result = await runCli(
+        [
+          "--host",
+          "127.0.0.1",
+          "--profile",
+          profile,
+          "--expect-vault",
+          expectedVault,
+          "enable-plugin",
+        ],
+        {
+          NODE_OPTIONS: nodeOptions,
+          RSS_CDP_TEST_STATE_PATH: statePath,
+          RSS_CDP_TEST_VAULT_PATH: expectedVault,
+        },
+      );
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain("rss-dashboard is enabled");
+      expect(JSON.parse(readFileSync(statePath, "utf8"))).toMatchObject({
+        enableCalls: 1,
+      });
+    } finally {
+      await new Promise<void>((done, reject) =>
+        server.close((error) => (error ? reject(error) : done())),
+      );
+    }
+  });
+});
+
+describe("obsidian-cdp targets follows --profile", () => {
+  it("lists the target on the port the profile recorded", async () => {
+    const profile = makeProfile();
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.end(
+        JSON.stringify([
+          {
+            id: "page-1",
+            type: "page",
+            title: "Obsidian",
+            url: "app://obsidian.md/index.html",
+            webSocketDebuggerUrl: "ws://localhost:1/devtools/page/page-1",
+          },
+        ]),
+      );
+    });
+    await new Promise<void>((ready) => server.listen(0, ready));
+    const address = server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    writeFileSync(
+      join(profile, "DevToolsActivePort"),
+      `${port}\n/devtools/browser/test\n`,
+    );
+
+    try {
+      const result = await runCli(["--profile", profile, "targets"]);
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain(String(port));
+      expect(result.stdout).toContain("Obsidian");
+    } finally {
+      server.close();
+    }
+  });
+
+  it("names the profile's missing port instead of probing the default ports", async () => {
+    const profile = makeProfile();
+
+    const result = await runCli(["--profile", profile, "targets"]);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("DevToolsActivePort");
+    expect(result.stderr).not.toContain(String(DEFAULT_PORTS[0]));
+  });
+});
+
+describe("obsidian-cdp wrong-vault diagnostics", () => {
+  it.each([
+    { pinned: true, label: "pinned refusal" },
+    { pinned: false, label: "unpinned timeout" },
+  ])("preserves target context through a $label", async ({ pinned }) => {
+    const profile = makeProfile();
+    const expectedVault = join(profile, "expected-vault");
+    const actualVault = join(profile, "actual-vault");
+    const preloadPath = join(profile, "fake-websocket.mjs");
+    writeFileSync(
+      preloadPath,
+      `globalThis.WebSocket = class FakeWebSocket {
+  listeners = new Map();
+  constructor() { queueMicrotask(() => this.emit("open")); }
+  addEventListener(type, listener) {
+    const listeners = this.listeners.get(type) ?? [];
+    listeners.push(listener);
+    this.listeners.set(type, listeners);
+  }
+  emit(type, event = {}) {
+    for (const listener of this.listeners.get(type) ?? []) listener(event);
+  }
+  send(payload) {
+    const request = JSON.parse(payload);
+    queueMicrotask(() => this.emit("message", {
+      data: JSON.stringify({
+        id: request.id,
+        result: { result: { type: "string", value: process.env.RSS_CDP_TEST_VAULT_PATH } },
+      }),
+    }));
+  }
+  close() { this.emit("close"); }
+};
+`,
+    );
+
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.end(
+        JSON.stringify([
+          page({
+            title: "actual-vault - Obsidian 1.14.0",
+            webSocketDebuggerUrl: "ws://127.0.0.1:1/devtools/page/page-1",
+          }),
+          page({
+            id: "settings",
+            title: "Settings - actual-vault - Obsidian 1.14.0",
+            url: "about:blank",
+          }),
+        ]),
+      );
+    });
+    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+    const address = server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    writeFileSync(
+      join(profile, "DevToolsActivePort"),
+      `${port}\n/devtools/browser/fake\n`,
+    );
+    const probePath = join(profile, "probe.js");
+    writeFileSync(probePath, "1 + 1");
+
+    try {
+      const nodeOptions = [
+        process.env.NODE_OPTIONS,
+        `--import=${pathToFileURL(preloadPath).href}`,
+      ]
+        .filter(Boolean)
+        .join(" ");
+      const args = ["--host", "127.0.0.1"];
+      if (pinned) {
+        args.push("--profile", profile);
+      } else {
+        args.push("--port", String(port), "--wait", "5");
+      }
+      args.push("--expect-vault", expectedVault, "eval", probePath);
+      const result = await runCli(args, {
+        NODE_OPTIONS: nodeOptions,
+        RSS_CDP_TEST_VAULT_PATH: actualVault,
+      });
+
+      expect(result.status).not.toBe(0);
+      const output = `${result.stdout}\n${result.stderr}`;
+      expect(output).toContain(expectedVault);
+      expect(output).toContain(actualVault);
+      expect(output).toContain(`CDP port probed: ${port}`);
+      expect(output).toContain("actual-vault - Obsidian 1.14.0");
+      expect(output).toContain("node scripts/obsidian-cdp.mjs targets");
+      expect(output).toContain("--profile <dir>");
+      if (!pinned) expect(output).toContain("Timed out after");
+    } finally {
+      await new Promise<void>((done, reject) =>
+        server.close((error) => (error ? reject(error) : done())),
+      );
+    }
   });
 });

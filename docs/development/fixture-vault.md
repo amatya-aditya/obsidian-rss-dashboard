@@ -81,9 +81,15 @@ the dashboard after every reset.
 1. Rebuild: `npm run build`, or let `npm run dev` rebuild on save.
 2. Run `npm run fixture:vault -- --plugin-only` to copy it in, or a plain
    `npm run fixture:vault` to also reset the data.
-3. In Obsidian, turn **RSS Dashboard** off and on again under **Settings** →
-   **Community plugins**, or run **Reload app without saving** from the
-   command palette.
+3. In Obsidian, run **Reload app without saving** from the command palette, or
+   `app.commands.executeCommandById('app:reload')` in the developer console.
+
+Turning the plugin off and on again under **Settings** → **Community plugins**
+is not an alternative: it re-runs `onload` on the instance already in memory, so
+the previous `main.js` stays loaded. The plugin version does not change between
+local builds, so confirm the code — for example, that a method the change added
+or removed is present or gone on `app.plugins.plugins['rss-dashboard']` — not
+the version.
 
 ### Migration testing
 
@@ -155,11 +161,35 @@ The server is dependency-free. It serves the `.html` pages and the `.gif` and
 feed at `/user-agent-feed.xml`, on `127.0.0.1:8787` — the address the seeded
 link, the counter images, and the seeded feed all use. Every request it answers
 prints the identity headers that request carried, so you can confirm what the
-fetch actually sent. If that port is already taken, free it, or change
+fetch actually sent. It also appends every line it prints to
+`fixture-server.log` at the repository root (gitignored), announced at startup,
+so a finished session keeps its requests after the process is gone; `--log
+<path>` writes elsewhere and `--no-log` keeps the terminal only. Read that file
+when a check needs the requests themselves — the terminal is not a record. If
+that port is already taken, free it, or change
 `FIXTURE_SERVER_PORT` in `scripts/generate-fixture-vault.mjs`, regenerate the
 template, and reset the vault. With the server stopped the article still opens;
 the preview stays blank because the fetch fails, as it would for any unreachable
 page, and the seeded User-Agent feed shows a fetch error.
+
+### Podcast audio and the fixture server
+
+The seeded podcast **The Changelog (fixture)** points every episode at
+`http://127.0.0.1:8787/podcast-audio.wav`. The server synthesizes ten minutes of
+a soft tone rather than committing an audio file, answers `Range` requests so a
+media element can seek in it, and trickles it at about 128 KiB/s. A whole
+download therefore takes around a minute, which is what makes the podcast
+playback scenario testable: start the download of the episode that is playing
+and the transfer lands mid-episode (#1929).
+
+The episode durations in the seed match the tone (ten minutes each), so the
+scrubber and the saved progress refer to the audio you actually hear. Episode 5
+also carries chapter timestamps in its notes, so the chapter line exists to watch
+while a switch happens. With the server stopped the episodes cannot play: the
+player logs the failed source in the developer console, and — because nothing is
+left to fall back to — says `Could not play this episode's audio.` under the
+transport controls and announces it once (#1949). A source that is merely slow,
+or a switch that works, still says nothing ([ADR 0049](../adr/0049-keep-podcast-playback-position-across-a-source-switch.md)).
 
 ### Checking the outbound User-Agent
 
@@ -174,8 +204,11 @@ GET /user-agent-feed.xml -> 200 (fixture feed)
   sec-ch-ua-platform: (not sent)
 ```
 
-Recorded on the installer's 1.14.4 build. The version in that string follows the
-app archive that loaded, so re-record it after priming a newer profile.
+Recorded on the installer's 1.14.4 build. Do not read the version in that string
+as the app that is running: on 2026-12-09 a profile primed to 1.15.1 (confirmed by
+`fixture:doctor` and the renderer) still sent `obsidian/1.14.4` here, so the user
+agent can lag the archive that loaded. Trust the doctor and the renderer's version
+read, and re-record this block when either of those moves.
 
 A header the request omitted reads `(not sent)` rather than sitting blank,
 because telling those apart is the point: most tooling shows an absent header and
@@ -187,24 +220,24 @@ answer with 403 (#1109, #1162).
 
 The developer console needs a human at the keyboard. For agent or headless
 verification, drive the same running app over the Chrome DevTools Protocol with
-`scripts/obsidian-cdp.mjs`, a dependency-free Node helper (Node 22 or newer).
+`scripts/obsidian-cdp.mjs`, a dependency-free Node helper (Node 24 or 26; see
+[Development Setup](../../CONTRIBUTING.md#development-setup)).
 
-Start Obsidian with a debug port, in its own disposable profile. The one
-documented exception is a Real Sync pass, which attaches to the maintainer's real,
-signed-in profile under the limits in the
+For fixture testing, `doctor --launch` below must be the first app launch for
+the disposable profile. It adds the debug port and prepares the profile with
+the newest valid updater archive before starting Obsidian. Do not launch
+`Obsidian.exe` directly first, or the profile may already be running the older
+installer build. The documented exception is a Real Sync pass, which attaches
+to the maintainer's real, signed-in profile under the limits in the
 [Real Sync runbook](./real-sync-runbook.md) and
-[ADR 0035](../adr/0035-test-real-obsidian-sync-in-the-real-vault.md). Close the app
-first — an instance that is already running without the flag cannot be attached
-to. Several sessions can share a machine, and each opens its own app, so give
-every session its own port and profile — otherwise a session can attach to
-another session's window:
+[ADR 0035](../adr/0035-test-real-obsidian-sync-in-the-real-vault.md).
+
+Set a worktree-specific temporary profile path before running the commands
+below:
 
 ```powershell
-$profile = "$env:LOCALAPPDATA\Temp\opencode\<worktree>-cdp-profile"
-# All-users install (the path on this machine):
-& "C:\Program Files\Obsidian\Obsidian.exe" `
-  --remote-debugging-port=0 `
-  --user-data-dir=$profile
+$worktree = Split-Path -Leaf (git rev-parse --show-toplevel)
+$profile = Join-Path $env:TEMP "rss-dashboard-$worktree-obsidian-profile"
 ```
 
 `--remote-debugging-port=0` lets Chromium choose a free port and write it into
@@ -214,12 +247,12 @@ profile named after the worktree rather than a shared or ad-hoc name: the
 harness trusts a `--profile`'s own recorded port, and a reused profile is a
 reused window.
 
-Then open the fixture vault in that instance (**Open another vault** → **Open
-folder as vault** → `.fixture-vault/`) and trust it. Pin a port with `--port` or
-`CDP_PORT` only when you need a fixed one; a fresh profile's port is otherwise
-whatever Chromium chose.
+The launch writes the randomly selected debug port to
+`$profile\DevToolsActivePort`; every harness call that passes `--profile <dir>`
+reads that port. Pin a port with `--port` or `CDP_PORT` only when you need a
+fixed one.
 
-### Prime the profile, or you are testing the installer's build
+### Launch on the newest app Obsidian has downloaded
 
 **The installer's version is not the running version.** `Obsidian.exe` on this
 machine reports `ProductVersion` 1.14.4 forever, while the app it launches runs
@@ -229,25 +262,30 @@ directory_ at the next launch. A disposable `--user-data-dir` has no such
 archive, so it boots `resources\obsidian.asar` — the installer's build — and
 every checklist item then describes the wrong app.
 
-Prime the profile before the first launch, then assert what it will load:
+Use `doctor --launch` for fixture testing. It copies the newest valid updater
+archive already present in Obsidian's app-data folder into the disposable
+profile, launches Obsidian, and reports the version it loaded:
 
 ```powershell
-node scripts/obsidian-profile.mjs prime --profile $profile
-npm run fixture:doctor -- --profile $profile
+npm run fixture:doctor -- --profile $profile --vault (Resolve-Path .fixture-vault).Path --launch
 ```
 
-`prime` copies the newest archive this machine already has, offline; `--refresh`
-replaces an older one the profile still holds, and `--fetch` downloads one when
-the machine has none (it is opt-in because this path does not verify Obsidian's
-signature). `doctor` compares the archive the profile will load, the
-`Loaded ... app` line in `$profile\obsidian.log`, and the installer's build. It
-fails when the run would be **older** than intended and only warns when it is
-newer, because a stale local archive is not a false claim. Pass
-`--allow-version-mismatch` for an unblocking emergency; the output says so.
+The launch path never downloads an app archive. If Obsidian has not downloaded
+one yet, it continues with the profile's existing archive or the installer's
+build and records that fallback and the loaded version in its report. A version
+older than the locally expected version is reported as a warning so the checks
+can proceed; the report names both versions. The plugin's `minAppVersion` is
+still a hard floor and fails when the loaded app is below it.
+
+`prime` remains available for explicit setup. It copies the newest archive this
+machine already has, offline; `--refresh` replaces an older one the profile
+holds, and `--fetch` downloads one only when explicitly requested (that path
+does not verify Obsidian's signature). Plain `doctor` is passive and does not
+launch or modify the profile.
 
 `doctor` also compares the repo's `main.js`/`styles.css` with the copies in the
-fixture vault, and reads the plugin's `minAppVersion` floor. It touches no
-window unless asked, so it finishes with no Obsidian running.
+fixture vault, and reads the plugin's `minAppVersion` floor. The `--launch` form
+leaves Obsidian running; omit it for a passive report.
 
 A fresh `--user-data-dir` opens Obsidian's **vault picker**
 (`app://obsidian.md/starter.html`), which has no vault loaded and whose **Open
@@ -262,6 +300,29 @@ window.electron.ipcRenderer.sendSync(
   false,
 ); // true on success, else an error string
 ```
+
+Run the doctor launch first, then send that IPC through the profile-pinned CDP
+helper without `--expect-vault` (no vault is open yet). Check that it prints
+`true`; stop if it prints an error or a different value. For example, in
+PowerShell:
+
+```powershell
+@'
+const opened = window.electron.ipcRenderer.sendSync("vault-open", "<absolute fixture path>", false);
+if (opened !== true) throw new Error(`vault-open failed: ${String(opened)}`);
+opened;
+'@ | node scripts/obsidian-cdp.mjs --profile $profile eval -
+```
+
+After that succeeds, pass `--expect-vault <absolute fixture path>` to every
+subsequent CDP command. This checks that the session is attached to the intended
+fixture before it can enable plugins or drive the UI.
+
+**Restricted mode.** A fresh profile starts with community plugins off, so the
+plugin stays disabled after `vault-open` until
+`node scripts/obsidian-cdp.mjs --profile <dir> --expect-vault <vault> --wait 10000 enable-plugin`
+turns them on, clicks a `Trust author` prompt if one is showing, and waits for
+`rss-dashboard`. It leaves the Settings window open for `prepare-vault` below.
 
 `--user-data-dir` is Chromium-only, so Obsidian still reads `%APPDATA%` for
 things outside the profile. A disposable profile nonetheless keeps its **own**
@@ -347,6 +408,18 @@ the profile's own recorded port is trusted: if its target is not the expected
 vault, the harness fails loudly instead of falling back to another port. The
 matching environment variables are `CDP_EXPECT_VAULT`, `CDP_PROFILE`, and
 `CDP_WAIT`. Callers that pass none of these keep the previous behavior.
+
+If the harness refuses because another session's vault is open, the diagnostic
+prints the expected and actual vault paths, the port it probed, and the title of
+the selected window. Obsidian's page title includes the vault name and running
+version. Check that the actual path is the fixture vault you intended to use.
+If the reported port came from `--profile`, confirm that profile belongs to
+this worktree and was launched for this session.
+A stale profile can point to
+an older or unrelated Obsidian process. Follow the disposable profile setup
+above to launch a fresh one, then retry with that profile and the expected
+vault. Run `targets` as described below to inspect all available windows and
+compare their ports and titles with the refusal.
 
 ```sh
 node scripts/obsidian-cdp.mjs --profile "$env:TEMP\rss-dashboard-cdp-profile" --expect-vault "$PWD\.fixture-vault" eval ./probe.js
@@ -483,6 +556,53 @@ it has no `app`:
 @eval window.close()
 ```
 
+### Capturing the podcast player
+
+A podcast check turns on the player, so a capture of the episode list instead of
+it proves nothing. The player sits at the top of the Reader, above a collapsed
+**Episode details** disclosure (notes and metadata, no rows) and a separate
+episode-list section, so scrolling one pane to browse episodes is enough to drop
+the transport row out of frame.
+
+Drive it in this order: `npm run fixture:serve`, filter the dashboard to **The
+Changelog (fixture)**, click the episode card, then act through the player and
+the Reader toolbar. `shot --focus <selector>` puts the element under test in
+frame before capturing, opens any collapsed `<details>` above it, and **fails**
+when the selector matches nothing:
+
+```sh
+node scripts/obsidian-cdp.mjs --profile "$env:TEMP\rss-dashboard-cdp-profile" \
+  --expect-vault "$PWD\.fixture-vault" \
+  shot player.png --focus .rss-reader-podcast-container
+```
+
+In a `repl` script the same flag goes on the step: `@shot player.png --focus
+.rss-reader-podcast-container`. It opens a collapsed `<details>` that is the
+target or contains it — the disclosure itself, or anything inside it — and
+otherwise just frames the match; the selector resolves with `querySelector`, so
+the first match wins. A capture of transport, chapter or download state must show
+the transport row and the element the check is about; a notes check frames
+**Episode details** instead, with no transport row, which is why the rule is per
+capture and not one shape for every podcast shot.
+
+Selectors the podcast checks use, from the player down:
+
+| What                                                                  | Selector                                                                                                                                                                                                      |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The player, the title, the audio element (its `src` is the source)    | `.rss-reader-podcast-container`, `.podcast-title-display`, `.rss-reader-podcast-container audio`                                                                                                              |
+| Play/pause, rewind 30, forward 30                                     | `.rss-play-pause`, `.rss-rewind`, `.rss-forward`                                                                                                                                                              |
+| Time label, length, scrubber, filled bar                              | `.rss-current-time`, `.rss-duration`, `.podcast-progress-bar`, `.podcast-progress-bar-filled`                                                                                                                 |
+| Chapter line, sleep band                                              | `.podcast-chapter-label`, `.podcast-sleep-band`                                                                                                                                                               |
+| Download status line, its Cancel/Undo action                          | `.podcast-download-status-text`, `.podcast-download-status .podcast-download-status-action`                                                                                                                   |
+| Speed, sleep timer                                                    | `.rss-speed-control`, `.rss-sleep-timer-btn`                                                                                                                                                                  |
+| Episode details disclosure (notes and metadata, collapsed by default) | `details.podcast-episode-details`, `details.podcast-episode-details > summary`                                                                                                                                |
+| Episode list and one episode's row (sibling section below the player) | `.podcast-episode-list-section`, `.episode-list`, `.episode-list-row-container` (`.active`, `:nth-child(n)`), `.episode-list-row`, `.episode-list-audio-action`                                               |
+| Filtering the dashboard to the podcast feed                           | `.rss-dashboard-sidebar .rss-dashboard-feed.podcast-feed`                                                                                                                                                     |
+| Download via the Reader toolbar                                       | `[data-rss-action="save"]` then `.menu-item-title` (the first is `Download podcast audio`; the dashboard's inline reader has its own `save` action, so scope the click to the Reader leaf when both are open) |
+
+The episode list renders 20 rows at a time and offers **Load more episodes**, so
+an episode outside the first 20 is not in the DOM until the list is widened.
+
 ### Drive the Settings window under the guard
 
 The Settings window has no `app` and is not `index.html`, so the ownership guard
@@ -558,7 +678,15 @@ node scripts/check-settings-layout.mjs --profile "$env:TEMP\<profile>" \
 `scripts/check-settings-layout.mjs` owns the checks that used to be a hand-run
 sweep: no settings pane or control clips its content, every dropdown row follows
 the 400px pane rule, and every reviewed row keeps a visible fill from the
-platform's own tokens. It covers the eight reviewed tabs at five window widths.
+platform's own tokens. It covers the eight reviewed tabs at five window widths,
+then checks that visible clear buttons in Storage stay compact and aligned to the
+input end on desktop and touch-emulated desktop widths.
+
+For a build with tag opacity controls, add `--tag-opacity` to the desktop
+sweep and to a mobile sweep with `--widths 390,1024,1366`. The check opens each
+opacity disclosure in Tags, measures the space left beside the numeric field
+and percent suffix, and restores its open state. Missing controls fail the
+check, so use a build from the opacity feature branch until it lands in dev.
 
 ```sh
 # desktop and touch, against the Settings window
@@ -770,7 +898,7 @@ progress. The automated test in
 | Imported starred article                       | JSON Feed: "Starred article imported from starred.json" (cached preview banner)                                                                                                                                                                                                                         |
 | Video with playback progress                   | Google for Developers: "Placeholder video two, half watched"                                                                                                                                                                                                                                            |
 | YouTube embed in an article                    | GitHub Blog: "Article with an inline YouTube video" (#1173): the Reader and the dashboard inline reader show a click-to-play placeholder; playing loads the video and the **Watch on YouTube** link stays beneath it                                                                                    |
-| Podcast with playback progress                 | The Changelog: "Fixture episode 4", about 40% played                                                                                                                                                                                                                                                    |
+| Podcast with playback progress                 | The Changelog: "Fixture episode 4", about 40% played; every seeded episode streams from the fixture server (see [Podcast audio and the fixture server](#podcast-audio-and-the-fixture-server))                                                                                                          |
 | Tags                                           | Important, Read later, Video, Podcast, Research, Reference, RSS (all used, in different colors) and Unused (defined, never applied)                                                                                                                                                                     |
 | Page image over the feed cover                 | GitHub Blog: "Article whose page declares a hero image" (#812): the page's `og:image` is the fetched version's hero, while the card and the RSS version keep the feed cover. Open it with `npm run fixture:serve` running.                                                                              |
 | Page image with no feed image                  | GitHub Blog: "Article with no feed image but a page image" (#812): the card stays imageless; opening the article makes the page's `og:image` the fetched version's hero, above the body image. Serve it with `npm run fixture:serve`.                                                                   |
@@ -783,11 +911,13 @@ seeding it would present a known limitation as expected behaviour (#1182).
 
 Every feed URL is a real public feed, so a manual refresh works and adds that
 feed's current articles next to the seeded ones. Everything above displays
-offline from the seeded data, except the counter and pixel images, which come
-from the local fixture server (`npm run fixture:serve`). Preview images come
-from Lorem Picsum and the resized CDN image from
-Cloudinary's public demo account; both need a network connection, as do the audio and video: the podcast audio and YouTube
-video IDs are placeholders that do not play.
+offline from the seeded data, except the counter and pixel images, the podcast
+audio, and the five article pages that link to it, which come from the local
+fixture server (`npm run fixture:serve`). Preview images come from Lorem Picsum
+and the resized CDN image from Cloudinary's public demo account; both need a
+network connection. So do the YouTube videos: those video IDs are placeholders
+that do not play. The podcast audio plays only while the fixture server is
+running.
 
 Retention is off for every seeded feed (**Auto delete** and **Max items** are
 0), because the seeded articles are older than the default 30-day window. To
@@ -795,9 +925,9 @@ test retention, set either limit on a feed, such as the 120-article feed, and
 refresh it.
 
 Article text is generated placeholder text. Links point at `example.com`,
-which is reserved for documentation, except the "Article with no feed
-description" link, which points at the fixture server. Nothing in the vault is
-personal data or a credential.
+which is reserved for documentation, except the five scenarios above whose
+article links point at the fixture server, and the podcast episodes, whose
+audio comes from it. Nothing in the vault is personal data or a credential.
 
 ## Import fixtures
 

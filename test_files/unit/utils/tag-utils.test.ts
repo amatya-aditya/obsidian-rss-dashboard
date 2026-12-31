@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "obsidian";
 import {
   applyAutomaticArticleTags,
+  getManualTagUpdates,
   getFolderAutoTags,
   resolveArticleTags,
   showEditTagModal,
@@ -172,6 +173,26 @@ describe("tag-utils.showEditTagModal submit button", () => {
     await new Promise((r) => setTimeout(r, 0));
 
     expect(onSave).toHaveBeenCalledWith({ name: "Tech", color: "#00ff00" });
+  });
+});
+
+describe("tag-utils manual tag assignment", () => {
+  it("records a removed assignment and clears its exception when re-added", () => {
+    const article = {
+      tags: [{ name: "RSS" }, { name: "Keep" }],
+      autoTagExceptions: ["Podcast"],
+    } as FeedItem;
+
+    expect(getManualTagUpdates(article, [{ name: "Keep" }])).toEqual({
+      tags: [{ name: "Keep" }],
+      autoTagExceptions: ["Podcast", "RSS"],
+    });
+    expect(
+      getManualTagUpdates(article, [{ name: "RSS" }, { name: "Keep" }]),
+    ).toEqual({
+      tags: [{ name: "RSS" }, { name: "Keep" }],
+      autoTagExceptions: ["Podcast"],
+    });
   });
 });
 
@@ -411,10 +432,12 @@ describe("tag-utils folder auto-tag resolution", () => {
       ],
       "Technology/Web",
       folders,
-      [
-        { name: "RSS", color: "#888888" },
-        { name: "Topic", color: "#999999" },
-      ],
+      {
+        mediaDefaultTags: [
+          { name: "RSS", color: "#888888" },
+          { name: "Topic", color: "#999999" },
+        ],
+      },
     );
 
     expect(resolved).toEqual([
@@ -425,5 +448,32 @@ describe("tag-utils folder auto-tag resolution", () => {
       { name: "Feed", color: "#666666" },
       { name: "manual", color: "#aaaaaa" },
     ]);
+  });
+
+  it("keeps explicitly removed tags off despite every automatic tag source", () => {
+    const resolved = resolveArticleTags(
+      [],
+      [{ name: "RSS", color: "feed" }],
+      "Technology/Web",
+      [
+        {
+          name: "Technology",
+          subfolders: [
+            {
+              name: "Web",
+              subfolders: [],
+              autoTags: [{ name: "RSS", color: "folder" }],
+            },
+          ],
+          autoTags: [],
+        },
+      ],
+      {
+        mediaDefaultTags: [{ name: "RSS", color: "media" }],
+        excludedTagNames: ["rss"],
+      },
+    );
+
+    expect(resolved).toEqual([]);
   });
 });

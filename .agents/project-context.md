@@ -66,8 +66,19 @@ the production bundle; use `npm run build:validated` for the full compliance,
 lint, type-check, and production-bundle gate before handoff. Run the complete
 unit suite when the skill classifies a change as broad or high risk.
 
-For user-visible work, record the granular issue-linked entry in
-`CHANGELOG.md` when the behavior is complete. Consolidate those entries for a
-wider audience in `docs/releases/<version>.md` only when cutting the release.
+When discovering connected tools, filter by tool name first and inspect full
+descriptions or schemas only for shortlisted candidates. Avoid broad discovery
+queries whose generic description matches return unrelated tool definitions.
+
+Manual validation (Obsidian desktop over CDP, the Android emulator, FreshRSS
+gates): read the CDP section of `docs/development/fixture-vault.md` and
+`docs/development/freshrss-android-validation-runbook.md` first, and drive the
+app with `scripts/obsidian-cdp.mjs` rather than a new helper.
+
+For user-visible work, record the granular issue-linked entry in a
+`changelog/<issue>-<slug>.md` fragment when the behavior is complete;
+`CHANGELOG.md` is generated from those fragments and must not be edited on a
+feature or fix branch. Consolidate the entries for a wider audience in
+`docs/releases/<version>.md` only when cutting the release.
 After implementation and required validation succeed, reconcile the issue body
 with what shipped; there is no plan file to close.

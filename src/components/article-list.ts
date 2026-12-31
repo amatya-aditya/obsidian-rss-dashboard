@@ -10,6 +10,8 @@ import {
   Tag,
 } from "../types/types";
 import { ArticleHeader } from "./article-header";
+import { confirmTagDeletion } from "../modals/tag-deletion-confirmation";
+import type { ArticleMenuSearchControl } from "./article-header-menu";
 import { ArticleEmptyState } from "./article-empty-state";
 import { withBindingHint } from "../hotkeys/keymap";
 import { isNarrowViewport, setCssProps } from "../utils/platform-utils";
@@ -31,7 +33,13 @@ import {
   ARTICLE_ROW_SELECTOR,
   findRenderedNeighbourRow,
 } from "../utils/article-list-focus";
-import { articleTitleMatchesSearch } from "../utils/article-search";
+import {
+  articleTitleMatchesSearch,
+  isArticleSearchActive,
+  parseArticleSearchQuery,
+  type ArticleSearchScope,
+} from "../utils/article-search";
+import { getManualTagUpdates } from "../utils/tag-utils";
 import {
   groupArticles as groupArticlesUtil,
   getFeedFolder as getFeedFolderUtil,
@@ -49,7 +57,10 @@ import {
 import { renderPagination as renderPaginationUtil } from "./article-list/utils/pagination";
 import { renderFeedIcon as renderFeedIconUtil } from "./article-list/utils/feed-icon";
 import { createActionButtons as createArticleActionButtonsUtil } from "./article-list/utils/article-actions";
-import type { CustomSaveHooks } from "./article-list/utils/save-options-menu";
+import type {
+  CustomSaveHooks,
+  SaveIntent,
+} from "./article-list/utils/save-options-menu";
 import { showArticleContextMenu as showArticleContextMenuUtil } from "./article-list/utils/article-context-menu";
 import {
   COVER_IMAGE_BUSY_CLASS,
@@ -74,6 +85,7 @@ import type {
   BaseViewContext,
   ViewDeps,
 } from "./article-list/views/view-types";
+import type { PodcastDownloadService } from "../services/podcast-download-service";
 import { isDomNode } from "../utils/dom-node";
 import { prefersReducedMotion } from "../utils/motion-preference";
 import {
@@ -99,6 +111,13 @@ interface ArticleListCallbacks {
   onToggleViewStyle: (style: "list" | "card" | "feed") => void;
   onRefreshFeeds: () => Promise<void>;
   onSearch: (query: string) => void;
+  onSearchSubmit?: () => void;
+  onExplainSearch?: (
+    query: string,
+    scope: ArticleSearchScope,
+    opener: HTMLButtonElement,
+  ) => void;
+  onSearchScopeChange?: (scope: ArticleSearchScope) => void;
   onOpenViewFilters?: (opener?: HTMLElement) => void;
   onOpenPerFeedSettings?: () => void;
 
@@ -111,8 +130,14 @@ interface ArticleListCallbacks {
   onArticleCustomSave?: (
     article: FeedItem,
     hooks: CustomSaveHooks,
+    intent: SaveIntent,
   ) => Promise<void> | void;
   onOpenSavedArticle?: (article: FeedItem) => Promise<void> | void;
+  /**
+   * Present when the dashboard can manage local podcast audio, so a podcast
+   * row can render and act on its download state (#1911).
+   */
+  podcastDownloadService?: PodcastDownloadService;
   onOpenInReaderView?: (article: FeedItem) => void;
   onRenderArticleTitle?: (titleElement: HTMLElement) => void;
   onOpenInBrowser?: (article: FeedItem) => void;
@@ -131,7 +156,11 @@ interface ArticleListCallbacks {
   onMarkPageAsRead?: () => void;
   onMarkAllAsRead?: () => void;
   onMarkAllAsUnread?: () => void;
-  onShowShortcuts?: () => void;
+  onSelectArticles?: () => void;
+  showSelectArticles?: boolean;
+  isArticleSelectionMode?: () => boolean;
+  isArticleSelected?: (article: FeedItem) => boolean;
+  onToggleArticleSelection?: (article: FeedItem, extendRange: boolean) => void;
   onPersistSettings?: () => Promise<void> | void;
   onOpenTagsSettings?: () => Promise<void> | void;
   onTagsMutated?: () => void;
@@ -205,6 +234,8 @@ export class ArticleList {
   private tagFilters: Set<string>;
   private filterLogic: "AND" | "OR";
   private articleSearchQuery: string = "";
+  private articleSearchScope: ArticleSearchScope = "page";
+  private articleSearchMatchTitles: Set<string> | null = null;
   private tagsDropdownCleanup: (() => void) | null = null;
   private currentTagsDropdownAnchor: HTMLElement | null = null;
   private tagsDropdownPortal: HTMLElement | null = null;
@@ -273,9 +304,13 @@ export class ArticleList {
       {
         onToggleSidebar: () => this.callbacks.onToggleSidebar(),
         onSearch: (q) => {
-          this.articleSearchQuery = q.trim().toLowerCase();
-          this.filterArticlesBySearch(this.articleSearchQuery);
           this.callbacks.onSearch(q);
+        },
+        onSearchSubmit: () => this.callbacks.onSearchSubmit?.(),
+        onExplainSearch: (query, scope, opener) =>
+          this.callbacks.onExplainSearch?.(query, scope, opener),
+        onSearchScopeChange: (scope) => {
+          this.callbacks.onSearchScopeChange?.(scope);
         },
         onFetchAllCovers: this.getBulkCoverImageFetcher()
           ? () => this.fetchAllCovers.toggle()
@@ -311,9 +346,8 @@ export class ArticleList {
             this.render();
           }
         },
-        onShowShortcuts: () => {
-          this.callbacks.onShowShortcuts?.();
-        },
+        onSelectArticles: () => this.callbacks.onSelectArticles?.(),
+        showSelectArticles: this.callbacks.showSelectArticles,
       },
     );
   }
@@ -321,6 +355,18 @@ export class ArticleList {
   /** Focuses the article search; resolves false when none could be focused. */
   public focusSearch(): Promise<boolean> {
     return this.header?.focusSearch() ?? Promise.resolve(false);
+  }
+
+  /**
+   * Focuses one of the article menu's search controls once a rebuilt menu can
+   * accept focus; resolves false when none could be focused (#1977).
+   */
+  public focusMenuSearchControl(
+    control: ArticleMenuSearchControl,
+  ): Promise<boolean> {
+    return (
+      this.header?.focusMenuSearchControl(control) ?? Promise.resolve(false)
+    );
   }
 
   /**
@@ -342,9 +388,28 @@ export class ArticleList {
    * would otherwise drop the query with the old list (#1465).
    */
   public setSearchQuery(query: string): void {
-    this.articleSearchQuery = query.trim().toLowerCase();
+    this.articleSearchQuery = query;
     this.header?.setSearchQuery(query);
     this.filterArticlesBySearch(this.articleSearchQuery);
+  }
+
+  public setSearchMatchTitles(titles: Set<string> | null): void {
+    this.articleSearchMatchTitles = titles;
+    this.filterArticlesBySearch(this.articleSearchQuery);
+  }
+
+  public setSearchFeedback(message: string | null): void {
+    this.header?.setSearchFeedback(message);
+  }
+
+  public setSearchScope(scope: ArticleSearchScope): void {
+    this.articleSearchScope = scope;
+    this.header?.setSearchScope(scope);
+    this.filterArticlesBySearch(this.articleSearchQuery);
+  }
+
+  public setSearchDraft(query: string, scope: ArticleSearchScope): void {
+    this.header?.setSearchDraft(query, scope);
   }
 
   public destroy(): void {
@@ -427,6 +492,9 @@ export class ArticleList {
         feedUrl: article.feedUrl,
       });
       article.tags = sourceArticle.tags?.map((tag) => ({ ...tag })) ?? [];
+      article.autoTagExceptions = sourceArticle.autoTagExceptions
+        ? [...sourceArticle.autoTagExceptions]
+        : undefined;
       this.articles[index] = article;
     });
   }
@@ -633,6 +701,7 @@ export class ArticleList {
     if (this.articleSearchQuery) {
       this.filterArticlesBySearch(this.articleSearchQuery);
     }
+    this.renderArticleSelectionControls();
 
     window.requestAnimationFrame(() => {
       const shouldForceCardTopAnchor =
@@ -648,6 +717,100 @@ export class ArticleList {
         });
       }
     });
+  }
+
+  /** Refreshes checkbox state after a selection changes without rebuilding cards. */
+  public refreshArticleSelectionControls(): void {
+    this.container
+      .querySelectorAll<HTMLInputElement>(
+        ".rss-dashboard-article-selection-checkbox",
+      )
+      .forEach((checkbox) => {
+        const article = this.articles.find(
+          (candidate) =>
+            candidate.guid === checkbox.dataset.articleGuid &&
+            candidate.feedUrl === checkbox.dataset.feedUrl,
+        );
+        checkbox.checked = article
+          ? (this.callbacks.isArticleSelected?.(article) ?? false)
+          : false;
+      });
+  }
+
+  /** The visible, expanded article order used by Shift-click selection. */
+  public getRenderedArticleOrder(): FeedItem[] {
+    return Array.from(
+      this.container.querySelectorAll<HTMLElement>(
+        ".rss-dashboard-article-item, .rss-dashboard-article-card, .rss-dashboard-feed-item",
+      ),
+    )
+      .filter(
+        (element) =>
+          !element.classList.contains(SEARCH_HIDDEN_CLASS) &&
+          !element.closest(".rss-dashboard-article-group-content.collapsed"),
+      )
+      .map((element) =>
+        this.articles.find(
+          (article) =>
+            element.id === `article-${article.guid}` &&
+            element.dataset.feedUrl === article.feedUrl,
+        ),
+      )
+      .filter((article): article is FeedItem => article !== undefined);
+  }
+
+  private renderArticleSelectionControls(): void {
+    if (!this.callbacks.isArticleSelectionMode?.()) return;
+    const articleElements = this.container.querySelectorAll<HTMLElement>(
+      ".rss-dashboard-article-item, .rss-dashboard-article-card, .rss-dashboard-feed-item",
+    );
+    articleElements.forEach((articleEl) => {
+      const article = this.articles.find(
+        (candidate) =>
+          articleEl.id === `article-${candidate.guid}` &&
+          articleEl.dataset.feedUrl === candidate.feedUrl,
+      );
+      const title = articleEl.querySelector<HTMLElement>(
+        ".rss-dashboard-article-title",
+      );
+      if (!article || !title) return;
+
+      const checkbox = title.ownerDocument.win.createEl("input");
+      checkbox.type = "checkbox";
+      checkbox.className = "rss-dashboard-article-selection-checkbox";
+      checkbox.setAttribute("aria-label", `Select ${article.title}`);
+      checkbox.dataset.articleGuid = article.guid;
+      checkbox.dataset.feedUrl = article.feedUrl;
+      checkbox.checked = this.callbacks.isArticleSelected?.(article) ?? false;
+      checkbox.addEventListener("click", (event) => {
+        event.stopPropagation();
+        this.callbacks.onToggleArticleSelection?.(article, event.shiftKey);
+      });
+      title.before(checkbox);
+
+      articleEl.addEventListener(
+        "click",
+        (event: MouseEvent) => {
+          const target = event.target;
+          const ElementType = articleEl.ownerDocument.defaultView?.Element;
+          if (!ElementType || !(target instanceof ElementType)) return;
+          if (
+            target.closest("button, input, select, textarea, [role='button']")
+          )
+            return;
+          if (
+            target.closest(".rss-dashboard-article-title") ||
+            !target.closest("a")
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            this.callbacks.onToggleArticleSelection?.(article, event.shiftKey);
+          }
+        },
+        true,
+      );
+    });
+    this.container.classList.add("rss-dashboard-selecting-articles");
   }
 
   private getArticlesListElement(): HTMLElement | null {
@@ -765,6 +928,7 @@ export class ArticleList {
     if (this.articleSearchQuery) {
       this.filterArticlesBySearch(this.articleSearchQuery);
     }
+    this.renderArticleSelectionControls();
     this.refreshFetchAllCoversState();
   }
 
@@ -1393,10 +1557,14 @@ export class ArticleList {
 
     if (!articlesList) return;
 
+    const pageSearchActive =
+      this.articleSearchScope === "page" && isArticleSearchActive(query);
+
     const articleElements = articlesList.querySelectorAll(
       ".rss-dashboard-article-item, .rss-dashboard-article-card, .rss-dashboard-feed-item",
     );
 
+    const parsedQuery = parseArticleSearchQuery(query);
     articleElements.forEach((el) => {
       const titleEl = el.querySelector(".rss-dashboard-article-title");
       const title =
@@ -1404,7 +1572,11 @@ export class ArticleList {
         titleEl?.textContent ??
         "";
 
-      if (articleTitleMatchesSearch(title, query)) {
+      const matches =
+        parsedQuery.kind === "regex"
+          ? (this.articleSearchMatchTitles?.has(title) ?? false)
+          : articleTitleMatchesSearch(title, query);
+      if (!pageSearchActive || matches) {
         (el as HTMLElement).classList.remove(SEARCH_HIDDEN_CLASS);
       } else {
         (el as HTMLElement).classList.add(SEARCH_HIDDEN_CLASS);
@@ -1742,24 +1914,24 @@ export class ArticleList {
 
   private showTagsDropdownPortal(anchor: HTMLElement, article: FeedItem): void {
     this.createPortalDropdown(anchor, article, (tag, checked) => {
-      if (!article.tags) article.tags = [];
+      const previousTags = article.tags ?? [];
+      let nextTags = previousTags;
       if (checked) {
-        if (!article.tags.some((t) => t.name === tag.name)) {
-          article.tags.push({ ...tag });
+        if (!previousTags.some((t) => t.name === tag.name)) {
+          nextTags = [...previousTags, { ...tag }];
         }
       } else {
-        article.tags = article.tags.filter((t) => t.name !== tag.name);
+        nextTags = previousTags.filter((t) => t.name !== tag.name);
       }
+      const tagUpdates = getManualTagUpdates(article, nextTags);
+      article.tags = tagUpdates.tags;
+      article.autoTagExceptions = tagUpdates.autoTagExceptions;
 
       // Keep the rendered object in `this.articles`: the card's handlers hold
       // it, and tag edits resync only the objects listed there.
       this.updateArticleInPlace(article);
 
-      this.callbacks.onArticleUpdate(
-        article,
-        { tags: [...article.tags] },
-        false,
-      );
+      this.callbacks.onArticleUpdate(article, tagUpdates, false);
 
       const targetId = `article-${article.guid}`;
       const articleEls = Array.from(
@@ -1817,6 +1989,7 @@ export class ArticleList {
       savedTemplate: this.getArticleSavedTemplate(article),
       settings: this.settings,
       callbacks: this.callbacks,
+      podcastDownloadService: this.callbacks.podcastDownloadService,
       deps: {
         showTagsDropdown: (anchor, art) =>
           this.showTagsDropdownPortal(anchor, art),
@@ -2102,6 +2275,7 @@ export class ArticleList {
       settings: this.settings,
       item: article,
       onTagAssignmentChange: onTagChange,
+      onConfirmTagDeletion: (tag) => confirmTagDeletion(this.app, tag.name),
       onPersistSettings: () => this.persistSettings(),
       onAfterSettingsTagsMutated: () => {
         this.refreshVisibleArticleTags();

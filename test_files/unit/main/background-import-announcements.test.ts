@@ -1,11 +1,11 @@
 /**
  * Background import failure reporting (#1308, WCAG 2.2 4.1.3).
  *
- * Drives the plugin's real BackgroundImportService with a real dashboard view
- * open, and reads both surfaces the plugin writes to: the dashboard's live
- * region (which jsdom can assert) and the Notice the Obsidian stub records.
- * Actual delivery to a screen reader is verified in the fixture vault, since
- * jsdom cannot observe it.
+ * Drives the plugin's real BackgroundImportService with and without a
+ * Dashboard view, and reads the app-level import live region (which jsdom can
+ * assert) plus the Notice the Obsidian stub records. Actual delivery to a
+ * screen reader still needs an Obsidian fixture check, since jsdom cannot
+ * observe it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, type PluginManifest } from "obsidian";
@@ -20,6 +20,7 @@ interface PluginSeams {
   addStatusBarItem: () => HTMLElement;
   feedParser: { parseFeed: (url: string) => Promise<Feed> };
   initializeSettingsBackedServices(): void;
+  mountImportAnnouncer(): void;
   backgroundImportService: {
     isBackgroundImporting: boolean;
     startBackgroundImport(feeds: Feed[]): void;
@@ -29,7 +30,7 @@ interface PluginSeams {
 interface Harness {
   plugin: RssDashboardPlugin;
   seams: PluginSeams;
-  view: RssDashboardView;
+  view: RssDashboardView | null;
   /** Texts the live region announced since the view opened. */
   announced: string[];
   regionText: () => string;
@@ -49,8 +50,11 @@ function feed(name: string): Feed {
   };
 }
 
-function createHarness(feeds: Feed[]): Harness {
+function createHarness(feeds: Feed[], withDashboard = true): Harness {
   const app = App.createMock();
+  (app.workspace as unknown as { rootSplit: { doc: Document } }).rootSplit = {
+    doc: document,
+  };
   const manifest: PluginManifest = {
     id: "rss-dashboard",
     name: "RSS Dashboard",
@@ -72,11 +76,15 @@ function createHarness(feeds: Feed[]): Harness {
   seams.addStatusBarItem = () => createDiv();
   seams.feedParser = { parseFeed: vi.fn() };
 
-  // A real dashboard view in the same app, so an announcement reaches it the
-  // way it reaches an open dashboard.
-  const leaf = { view: null, setViewState: vi.fn(), app } as never;
-  const view = new RssDashboardView(leaf, plugin);
-  document.body.appendChild(view.containerEl);
+  seams.mountImportAnnouncer();
+
+  const view = withDashboard
+    ? new RssDashboardView(
+        { view: null, setViewState: vi.fn(), app } as never,
+        plugin,
+      )
+    : null;
+  if (view) document.body.appendChild(view.containerEl);
   plugin.getActiveDashboardView = vi.fn().mockResolvedValue(view);
 
   created.push(plugin);
@@ -86,18 +94,17 @@ function createHarness(feeds: Feed[]): Harness {
     view,
     announced: [],
     regionText: () =>
-      view.containerEl.querySelector(".rss-dashboard-refresh-announcer")
-        ?.textContent ?? "",
+      document.querySelector(".rss-dashboard-import-announcer")?.textContent ??
+      "",
   };
 }
 
 /** Opens the view and starts recording what its live region announces. */
 async function openView(harness: Harness): Promise<void> {
+  if (!harness.view) throw new Error("The Dashboard view is not mounted.");
   await harness.view.onOpen();
-  const region = harness.view.containerEl.querySelector(
-    ".rss-dashboard-refresh-announcer",
-  );
-  if (!region) throw new Error("The dashboard has no live region.");
+  const region = document.querySelector(".rss-dashboard-import-announcer");
+  if (!region) throw new Error("The app has no import live region.");
   const observer = new MutationObserver((records) => {
     for (const record of records) {
       for (const node of Array.from(record.addedNodes)) {
@@ -211,7 +218,7 @@ describe("background import failure reporting", () => {
     expect(toasts()).toEqual([expected]);
   });
 
-  it("announces nothing and keeps only the completion notice when the import succeeds", async () => {
+  it("announces the completion and shows the same notice when the import succeeds", async () => {
     const harness = createHarness([feed("a"), feed("b")]);
     await openView(harness);
     harness.seams.feedParser.parseFeed = vi.fn((url: string) =>
@@ -224,10 +231,69 @@ describe("background import failure reporting", () => {
 
     await runImport(harness, harness.plugin.settings.feeds);
 
-    expect(harness.announced).toEqual([]);
-    expect(harness.regionText()).toBe("");
-    expect(toasts()).toEqual([
-      "Background import completed. Processed 2 feeds.",
+    const expected = "Background import completed. Processed 2 feeds.";
+    expect(harness.announced).toEqual([expected]);
+    expect(harness.regionText()).toBe(expected);
+    expect(toasts()).toEqual([expected]);
+  });
+
+  it("announces when a global OPML import starts and when it completes", async () => {
+    const harness = createHarness([feed("existing")]);
+    await openView(harness);
+    harness.seams.feedParser.parseFeed = vi.fn().mockResolvedValue(feed("new"));
+
+    await harness.plugin.ingestFeedsForBackgroundImport(
+      [feed("new")].map(({ title, url, folder }) => ({ title, url, folder })),
+      { mode: "update", globalOperation: true },
+    );
+    await vi.waitFor(() =>
+      expect(harness.seams.backgroundImportService.isBackgroundImporting).toBe(
+        false,
+      ),
+    );
+    await flush();
+
+    expect(harness.announced).toEqual([
+      "Background import started. Fetching articles from 1 feed.",
+      "Background import completed. Processed 1 feed.",
+    ]);
+  });
+
+  it("announces a Settings import when no Dashboard view is open", async () => {
+    const harness = createHarness([feed("existing")], false);
+    harness.seams.feedParser.parseFeed = vi.fn().mockResolvedValue(feed("new"));
+    const region = document.querySelector(".rss-dashboard-import-announcer");
+    if (!region) throw new Error("The app has no import live region.");
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of Array.from(record.addedNodes)) {
+          const text = node.textContent ?? "";
+          if (text !== "") harness.announced.push(text);
+        }
+      }
+    });
+    observer.observe(region, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+    observers.push(observer);
+
+    await harness.plugin.ingestFeedsForBackgroundImport(
+      [feed("new")].map(({ title, url, folder }) => ({ title, url, folder })),
+      { mode: "update", globalOperation: true },
+    );
+    await vi.waitFor(() =>
+      expect(harness.seams.backgroundImportService.isBackgroundImporting).toBe(
+        false,
+      ),
+    );
+    await flush();
+
+    expect(await harness.plugin.getActiveDashboardView()).toBeNull();
+    expect(harness.announced).toEqual([
+      "Background import started. Fetching articles from 1 feed.",
+      "Background import completed. Processed 1 feed.",
     ]);
   });
 });

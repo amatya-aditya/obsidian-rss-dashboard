@@ -37,6 +37,17 @@ export class ArticleEmptyState {
     });
     setIcon(iconDiv, "rss");
 
+    if (context.searchQuery) {
+      const heading = emptyState.createEl("h2", {
+        text: "No search matches",
+      });
+      heading.setAttribute("data-search-empty-state", "true");
+      emptyState.createEl("p", {
+        text: `No articles match “${context.searchQuery}” in the current view.`,
+      });
+      return;
+    }
+
     // Render heading and description based on context type
     if (context.type === "NoArticlesAtAll") {
       this.renderNoArticlesAtAll(emptyState);

@@ -864,7 +864,9 @@ body .rss-dashboard-tag-action-button svg {
   .rss-dashboard-articles-list.rss-dashboard-mobile-list-style-left-grid
     .rss-dashboard-grid-actions
     .rss-dashboard-tags-toggle,
-  .rss-dashboard-articles-list.rss-dashboard-mobile-list-style-minimal
+  .rss-dashboard-articles-list.rss-dashboard-mobile-list-style-left-grid
+    .rss-dashboard-grid-actions
+    .rss-dashboard-articles-list.rss-dashboard-mobile-list-style-minimal
     .rss-dashboard-grid-actions
     .rss-dashboard-read-toggle {
     min-width: 40px;

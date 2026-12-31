@@ -521,4 +521,52 @@ describe("KeywordFilterService.evaluateForArticle", () => {
     );
     expect(decision).toEqual({ included: false, excludedBy: "feed" });
   });
+
+  it("identifies the exclusion rule that hid an item", () => {
+    const item = createItem({ title: "alpha" });
+    const rule = createRule({
+      id: "hidden-rule",
+      type: "exclude",
+      keyword: "alpha",
+    });
+    const globalRules = createGlobalRules({ rules: [rule] });
+
+    expect(
+      KeywordFilterService.evaluateForArticle(item, undefined, globalRules),
+    ).toMatchObject({
+      included: false,
+      excludedBy: "global",
+      excludedByRuleId: "hidden-rule",
+      excludedByRuleIds: ["hidden-rule"],
+    });
+  });
+
+  it("reports the matching feed exclusion after global rules are overridden", () => {
+    const item = createItem({ title: "alpha" });
+    const feedRule = createRule({
+      id: "feed-hidden-rule",
+      type: "exclude",
+      keyword: "alpha",
+    });
+    const feed = createFeed({
+      keywordRules: createFeedKeywordRules({
+        overrideGlobalRules: true,
+        rules: [feedRule],
+      }),
+    });
+    const globalRules = createGlobalRules({
+      rules: [
+        createRule({ id: "global-rule", type: "exclude", keyword: "beta" }),
+      ],
+    });
+
+    expect(
+      KeywordFilterService.evaluateForArticle(item, feed, globalRules),
+    ).toMatchObject({
+      included: false,
+      excludedBy: "feed",
+      excludedByRuleId: "feed-hidden-rule",
+      excludedByRuleIds: ["feed-hidden-rule"],
+    });
+  });
 });

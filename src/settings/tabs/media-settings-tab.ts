@@ -8,12 +8,16 @@
 import { createSettingsGroup } from "../settings-layout";
 import { App, Notice, Setting } from "obsidian";
 import { PodcastTheme } from "../../types/types";
-import type { MediaSettings } from "../../types/types";
+import type { Feed, MediaSettings } from "../../types/types";
 import { ConfirmActionModal } from "../modals/settings-modals";
 import { settingsUiCompatibility } from "../settings-ui-compat";
+import type { PodcastDownloadService } from "../../services/podcast-download-service";
+import type { PodcastDownloadRecordStore } from "../../services/podcast-download-records";
+import { renderPodcastDownloadsSettings } from "./downloaded-podcasts-section";
 
 interface MediaTabSettings {
   media: MediaSettings;
+  feeds?: Feed[];
 }
 
 interface MediaSettingsPlugin {
@@ -27,6 +31,8 @@ interface MediaSettingsPlugin {
   applyVideoFocusMode(hide: boolean): Promise<void>;
   applyPodcastChapterMarkers(enabled: boolean): Promise<void>;
   applyPodcastSleepTimerBand(enabled: boolean): Promise<void>;
+  podcastDownloadService?: PodcastDownloadService;
+  podcastDownloadRecords?: PodcastDownloadRecordStore;
 }
 
 /**
@@ -68,75 +74,10 @@ function renderPodcastSeekBarSettings(
     );
 }
 
-export function renderMediaSettingsTab(
+function renderPodcastPlayerSettings(
   containerEl: HTMLElement,
   plugin: MediaSettingsPlugin,
 ): void {
-  const progress = createSettingsGroup(containerEl);
-  new Setting(progress).setName("Playback progress").setHeading();
-
-  new Setting(progress)
-    .setName("Remember playback progress")
-    .setDesc(
-      "Save and restore podcast and video playback position across reader and plugin restarts",
-    )
-    .addToggle((toggle) =>
-      toggle
-        .setValue(plugin.settings.media.rememberPlaybackProgress ?? true)
-        .onChange(async (value) => {
-          plugin.settings.media.rememberPlaybackProgress = value;
-          await plugin.saveSettings();
-        }),
-    );
-
-  new Setting(progress)
-    .setName("Clear saved playback progress")
-    .setDesc(
-      "Remove all remembered podcast and video resume positions stored by the plugin",
-    )
-    .addButton((button) => {
-      button.setButtonText("Clear progress").onClick(() => {
-        void (async () => {
-          const confirm = new ConfirmActionModal(plugin.app, {
-            title: "Clear saved playback progress?",
-            message:
-              "Remove every remembered podcast and video resume position. This cannot be undone.",
-            confirmLabel: "Clear progress",
-          });
-          confirm.open();
-          const shouldClear = await confirm.waitForClose();
-          if (!shouldClear) return;
-          const clearedCount = await plugin.clearPlaybackProgress();
-          new Notice(
-            clearedCount > 0
-              ? `Cleared saved playback progress for ${clearedCount} item${clearedCount === 1 ? "" : "s"}.`
-              : "No saved playback progress was found.",
-          );
-        })();
-      });
-      settingsUiCompatibility.markDestructive(button);
-    });
-
-  // ── Video player ──────────────────────────────────────────────────────────
-  const video = createSettingsGroup(containerEl);
-  new Setting(video).setName("Video player").setHeading();
-
-  new Setting(video)
-    .setName("Video focus mode")
-    .setDesc(
-      "Show only the video for YouTube videos and Twitch VODs: hide the description, related videos, watch link and source line. The stored description is kept for search and saved notes.",
-    )
-    .addToggle((toggle) =>
-      toggle
-        .setValue(plugin.settings.media.youtubeFocusMode ?? false)
-        .onChange(async (value) => {
-          plugin.settings.media.youtubeFocusMode = value;
-          await plugin.applyVideoFocusMode(value);
-          await plugin.saveSettings();
-        }),
-    );
-
-  // ── Podcast player ────────────────────────────────────────────────────────
   const podcast = createSettingsGroup(containerEl);
   new Setting(podcast).setName("Podcast player").setHeading();
 
@@ -202,6 +143,79 @@ export function renderMediaSettingsTab(
           await plugin.saveSettings();
         }),
     );
+}
+
+export function renderMediaSettingsTab(
+  containerEl: HTMLElement,
+  plugin: MediaSettingsPlugin,
+): (() => void) | null {
+  const progress = createSettingsGroup(containerEl);
+  new Setting(progress).setName("Playback progress").setHeading();
+
+  new Setting(progress)
+    .setName("Remember playback progress")
+    .setDesc(
+      "Save and restore podcast and video playback position across reader and plugin restarts",
+    )
+    .addToggle((toggle) =>
+      toggle
+        .setValue(plugin.settings.media.rememberPlaybackProgress ?? true)
+        .onChange(async (value) => {
+          plugin.settings.media.rememberPlaybackProgress = value;
+          await plugin.saveSettings();
+        }),
+    );
+
+  new Setting(progress)
+    .setName("Clear saved playback progress")
+    .setDesc(
+      "Remove all remembered podcast and video resume positions stored by the plugin",
+    )
+    .addButton((button) => {
+      button.setButtonText("Clear progress").onClick(() => {
+        void (async () => {
+          const confirm = new ConfirmActionModal(plugin.app, {
+            title: "Clear saved playback progress?",
+            message:
+              "Remove every remembered podcast and video resume position. This cannot be undone.",
+            confirmLabel: "Clear progress",
+          });
+          confirm.open();
+          const shouldClear = await confirm.waitForClose();
+          if (!shouldClear) return;
+          const clearedCount = await plugin.clearPlaybackProgress();
+          new Notice(
+            clearedCount > 0
+              ? `Cleared saved playback progress for ${clearedCount} item${clearedCount === 1 ? "" : "s"}.`
+              : "No saved playback progress was found.",
+          );
+        })();
+      });
+      settingsUiCompatibility.markDestructive(button);
+    });
+
+  // ── Video player ──────────────────────────────────────────────────────────
+  const video = createSettingsGroup(containerEl);
+  new Setting(video).setName("Video player").setHeading();
+
+  new Setting(video)
+    .setName("Video focus mode")
+    .setDesc(
+      "Show only the video for YouTube videos and Twitch VODs: hide the description, related videos, watch link and source line. The stored description is kept for search and saved notes.",
+    )
+    .addToggle((toggle) =>
+      toggle
+        .setValue(plugin.settings.media.youtubeFocusMode ?? false)
+        .onChange(async (value) => {
+          plugin.settings.media.youtubeFocusMode = value;
+          await plugin.applyVideoFocusMode(value);
+          await plugin.saveSettings();
+        }),
+    );
+
+  renderPodcastPlayerSettings(containerEl, plugin);
+
+  const downloads = renderPodcastDownloadsSettings(containerEl, plugin);
 
   const services = createSettingsGroup(containerEl);
   new Setting(services).setName("Third-party services").setHeading();
@@ -223,4 +237,6 @@ export function renderMediaSettingsTab(
   youtubeTosSetting.descEl.createSpan({
     text: ". Playing a video in the reader also contacts Obsidian's embed host (releases.obsidian.md) with the video ID.",
   });
+
+  return () => downloads.cleanup();
 }

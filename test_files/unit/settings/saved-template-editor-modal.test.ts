@@ -36,6 +36,20 @@ function declarationsFor(selector: string): Map<string, string> {
   return declarations;
 }
 
+function topLevelDeclarationsFor(selector: string): Map<string, string> {
+  const declarations = new Map<string, string>();
+  const rule = stylesheet.nodes.find(
+    (node) =>
+      node.type === "rule" &&
+      node.selector.replace(/\s+/g, " ").trim() === selector,
+  );
+  if (rule?.type !== "rule") return declarations;
+  rule.walkDecls((declaration) => {
+    declarations.set(declaration.prop, declaration.value);
+  });
+  return declarations;
+}
+
 function openEditor(editingId?: string): HTMLElement {
   const modal = new SavedTemplateEditorModal(
     new App(),
@@ -139,16 +153,39 @@ describe.each([
     ]);
   });
 
-  it("keeps the global-default checkbox and its explanation outside the path row", () => {
+  it("groups each template option's name and description with a settings toggle", () => {
     const content = openEditor(editingId);
-    const checkbox = content.querySelector(
-      "#rss-saved-template-global-default",
-    );
-    expect(checkbox).not.toBeNull();
-    expect(checkbox?.closest(".rss-template-path-fields")).toBeNull();
-    expect(content.textContent).toContain(
-      "A feed-assigned template takes precedence over the global default.",
-    );
+    const options = content.querySelector(".rss-template-options");
+    expect(
+      options?.querySelectorAll(".rss-template-option-setting"),
+    ).toHaveLength(2);
+
+    const expected = [
+      [
+        "rss-saved-template-article-references",
+        "Include article references and credits",
+        "Add article attribution and reference details after the template body.",
+      ],
+      [
+        "rss-saved-template-global-default",
+        "Make global default",
+        "Used when no feed-specific template is assigned.",
+      ],
+    ];
+    for (const [id, name, description] of expected) {
+      const toggle = content.querySelector<HTMLElement>(`#${id}`);
+      const row = toggle?.closest(".rss-template-option-setting");
+      expect(row).not.toBeNull();
+      expect(row?.querySelector(".setting-item-info")).not.toBeNull();
+      expect(row?.querySelector(".setting-item-name")?.textContent).toBe(name);
+      expect(row?.querySelector(".setting-item-description")?.textContent).toBe(
+        description,
+      );
+      expect(toggle?.getAttribute("aria-labelledby")).toBe(`${id}-name`);
+      expect(toggle?.getAttribute("aria-describedby")).toBe(`${id}-help`);
+      expect(row?.querySelector(".checkbox-container")).toBe(toggle);
+      expect(row?.closest(".rss-template-path-fields")).toBeNull();
+    }
   });
 });
 
@@ -199,6 +236,46 @@ describe("saved template editor styles", () => {
     expect(row.get("grid-template-columns")).toContain("auto-fit");
     expect(row.get("grid-template-columns")).toContain("minmax(");
     expect(row.get("align-items")).toBe("start");
+  });
+
+  it("aligns template option copy and Settings toggles in one row", () => {
+    const row = topLevelDeclarationsFor(
+      ".modal.rss-dashboard-template-editor-dialog .rss-template-options > .setting-item.rss-template-option-setting",
+    );
+    expect(row.get("display")).toBe("flex");
+    expect(row.get("align-items")).toBe("center");
+    expect(row.get("padding")).toBe("var(--size-4-3, 12px) 2px");
+    expect(
+      declarationsFor(
+        ".rss-dashboard-template-editor-dialog .rss-template-options .rss-template-option-setting > .setting-item-control",
+      ).get("margin-inline-start"),
+    ).toBe("auto");
+  });
+
+  it("keeps the narrow-screen option alignment override in the cascade", () => {
+    const selector =
+      ".modal.rss-dashboard-template-editor-dialog .rss-template-options > .setting-item.rss-template-option-setting";
+    const mobile = stylesheet.nodes.find(
+      (node) => node.type === "atrule" && node.params === "(max-width: 520px)",
+    );
+    const rule =
+      mobile?.type === "atrule"
+        ? mobile.nodes?.find(
+            (node) =>
+              node.type === "rule" &&
+              node.selector.replace(/\s+/g, " ").trim() === selector,
+          )
+        : undefined;
+
+    expect(rule?.type).toBe("rule");
+    if (rule?.type !== "rule") return;
+    const declarations = new Map(
+      rule.nodes
+        ?.filter((node) => node.type === "decl")
+        .map((node) => [node.prop, node.value]),
+    );
+    expect(declarations.get("align-items")).toBe("start");
+    expect(declarations.get("gap")).toBe("var(--size-4-3, 12px)");
   });
 
   it("lines up each button's icon and label", () => {
@@ -323,6 +400,74 @@ describe("Save version on a saved template (#1185)", () => {
     expect(
       (closed.mock.calls[0]?.[0] as { saveVersion?: SaveVersion })?.saveVersion,
     ).toBeUndefined();
+  });
+
+  it("defaults article references and credits to off", () => {
+    const { modal } = open(undefined, "rss");
+    const toggle = modal.contentEl.querySelector<HTMLElement>(
+      "#rss-saved-template-article-references",
+    );
+
+    expect(toggle).not.toBeNull();
+    expect(toggle?.classList.contains("is-enabled")).toBe(false);
+    expect(modal.contentEl.textContent).toContain(
+      "Include article references and credits",
+    );
+  });
+
+  it("saves the article references and credits option per template", async () => {
+    const { modal, closed } = open(undefined, "rss");
+    const toggleInput = modal.contentEl
+      .querySelector<HTMLElement>("#rss-saved-template-article-references")
+      ?.querySelector<HTMLInputElement>("input");
+    if (toggleInput) toggleInput.checked = true;
+    toggleInput?.dispatchEvent(new Event("change", { bubbles: true }));
+    clickSave(modal);
+    await vi.waitFor(() => expect(closed).toHaveBeenCalledOnce());
+
+    expect(
+      (
+        closed.mock.calls[0]?.[0] as {
+          includeArticleReferencesAndCredits?: boolean;
+        } | null
+      )?.includeArticleReferencesAndCredits,
+    ).toBe(true);
+  });
+
+  it("saves the article references and credits option as off by default", async () => {
+    const { modal, closed } = open(undefined, "rss");
+    clickSave(modal);
+    await vi.waitFor(() => expect(closed).toHaveBeenCalledOnce());
+
+    expect(
+      (
+        closed.mock.calls[0]?.[0] as {
+          includeArticleReferencesAndCredits?: boolean;
+        } | null
+      )?.includeArticleReferencesAndCredits,
+    ).toBe(false);
+  });
+
+  it("reopens an enabled references and credits option for editing", () => {
+    const modal = new SavedTemplateEditorModal(
+      new App(),
+      {
+        name: "With citations",
+        template: "{{content}}",
+        defaultFolder: "",
+        filenamePattern: "",
+        makeGlobalDefault: false,
+        includeArticleReferencesAndCredits: true,
+      },
+      [],
+      "template-1",
+    );
+    modal.open();
+
+    const toggle = modal.contentEl.querySelector<HTMLElement>(
+      "#rss-saved-template-article-references",
+    );
+    expect(toggle?.classList.contains("is-enabled")).toBe(true);
   });
 });
 

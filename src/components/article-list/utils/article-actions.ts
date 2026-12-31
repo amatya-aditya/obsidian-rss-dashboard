@@ -1,12 +1,18 @@
 import { Notice, setIcon, setTooltip } from "obsidian";
 import { withBindingHint } from "../../../hotkeys/keymap";
 import { createIconButton } from "../../../utils/icon-button";
+import { addPodcastAudioMenuItem } from "../../../views/podcast-download-menu";
+import type { PodcastDownloadService } from "../../../services/podcast-download-service";
 import {
   resolveSaveVersion,
   SAVED_ARTICLE_TOOLTIP,
   saveVersionTooltip,
 } from "../../../utils/save-version";
-import { showSaveOptionsMenu, type CustomSaveHooks } from "./save-options-menu";
+import {
+  showSaveOptionsMenu,
+  type CustomSaveHooks,
+  type SaveIntent,
+} from "./save-options-menu";
 import type {
   ArticleSavingSettings,
   DisplaySettings,
@@ -27,6 +33,11 @@ export type CreateActionButtonArgs = {
    * name the version that save writes (#1184).
    */
   savedTemplate?: SavedTemplate;
+  /**
+   * Present when the dashboard can manage local podcast audio. A podcast row
+   * then carries the audio control beside its save control (#1911).
+   */
+  podcastDownloadService?: PodcastDownloadService;
   settings: {
     articleSaving?: Partial<ArticleSavingSettings>;
     display?: Partial<DisplaySettings>;
@@ -41,6 +52,7 @@ export type CreateActionButtonArgs = {
     onArticleCustomSave?: (
       article: FeedItem,
       hooks: CustomSaveHooks,
+      intent: SaveIntent,
     ) => Promise<void> | void;
     onOpenSavedArticle?: (article: FeedItem) => Promise<void> | void;
     onOpenInReaderView?: (article: FeedItem) => void;
@@ -84,7 +96,12 @@ export function createReadToggle(
 export function createSaveButton(
   arg: Pick<
     CreateActionButtonArgs,
-    "article" | "actionToolbar" | "savedTemplate" | "settings" | "callbacks"
+    | "article"
+    | "actionToolbar"
+    | "savedTemplate"
+    | "settings"
+    | "callbacks"
+    | "podcastDownloadService"
   >,
 ): HTMLButtonElement {
   const saveButton = createIconButton({
@@ -152,16 +169,19 @@ export function createSaveButton(
     }
   };
 
-  const customSave = async () => {
+  const customSave = async (intent: SaveIntent) => {
     if (!arg.callbacks.onArticleCustomSave) return;
     if (saveButton.classList.contains("saving")) {
       return;
     }
     try {
       // The dialog marks the article saved itself; cancelling changes nothing.
-      await arg.callbacks.onArticleCustomSave(arg.article, {
-        onSavingChange: setSaving,
-      });
+      // A copy is not a save of this article, so the intent travels with it.
+      await arg.callbacks.onArticleCustomSave(
+        arg.article,
+        { onSavingChange: setSaving },
+        intent,
+      );
     } catch (error) {
       console.error("Failed to save article via save dialog:", error);
       new Notice("Failed to save article.");
@@ -169,23 +189,40 @@ export function createSaveButton(
     }
   };
 
+  const openSavedNote = () => {
+    if (arg.callbacks.onOpenSavedArticle) {
+      void arg.callbacks.onOpenSavedArticle(arg.article);
+    } else {
+      new Notice("Article already saved. Look in your notes.");
+    }
+  };
+
   const toggleSave = async (e: UIEvent) => {
     e.stopPropagation();
     e.preventDefault();
 
-    if (arg.article.saved) {
-      if (arg.callbacks.onOpenSavedArticle) {
-        await arg.callbacks.onOpenSavedArticle(arg.article);
-      } else {
-        new Notice("Article already saved. Look in your notes.");
-      }
+    // A saved podcast still opens the menu: the audio action lives there, so
+    // jumping straight to the note would strand the download/delete entry.
+    if (arg.article.saved && arg.article.mediaType !== "podcast") {
+      openSavedNote();
     } else if (arg.callbacks.onArticleCustomSave) {
       if (saveButton.classList.contains("saving")) {
         return;
       }
       showSaveOptionsMenu(e, saveButton, {
         onDefaultSave: () => void defaultSave(),
-        onCustomSave: () => void customSave(),
+        onCustomSave: (intent) => void customSave(intent),
+        isSaved: Boolean(arg.article.saved),
+        openSavedNote,
+        extraItems: (menu) => {
+          if (arg.article.mediaType !== "podcast") return;
+          if (!arg.podcastDownloadService) return;
+          addPodcastAudioMenuItem(
+            menu,
+            arg.podcastDownloadService,
+            arg.article,
+          );
+        },
       });
     } else {
       await defaultSave();

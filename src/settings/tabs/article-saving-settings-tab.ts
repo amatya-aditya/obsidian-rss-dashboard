@@ -350,6 +350,8 @@ async function saveBoxAsTemplate(
     defaultFolder: result.defaultFolder,
     filenamePattern: result.filenamePattern,
     ...(result.saveVersion ? { saveVersion: result.saveVersion } : {}),
+    includeArticleReferencesAndCredits:
+      result.includeArticleReferencesAndCredits ?? false,
   };
   const savedTemplates = (plugin.settings.articleSaving.savedTemplates ??= []);
   savedTemplates.push(newTemplate);
@@ -405,6 +407,8 @@ function renderSavedTemplatesList(
                   current.id ===
                   plugin.settings.articleSaving.globalDefaultTemplateId,
                 saveVersion: current.saveVersion,
+                includeArticleReferencesAndCredits:
+                  current.includeArticleReferencesAndCredits,
               },
               plugin.settings.articleSaving.savedTemplates || [],
               current.id,
@@ -418,6 +422,8 @@ function renderSavedTemplatesList(
             current.defaultFolder = result.defaultFolder;
             current.filenamePattern = result.filenamePattern;
             current.saveVersion = result.saveVersion;
+            current.includeArticleReferencesAndCredits =
+              result.includeArticleReferencesAndCredits ?? false;
             if (result.makeGlobalDefault) {
               plugin.settings.articleSaving.globalDefaultTemplateId =
                 current.id;

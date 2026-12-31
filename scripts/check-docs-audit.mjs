@@ -48,6 +48,7 @@ const ROOT_MARKDOWN = new Set([
   ".instructions.md",
 ]);
 const MARKDOWN_HOMES = [
+  /^changelog\//,
   /^docs\//,
   /^\.agents\//,
   /^\.github\//,
@@ -277,7 +278,7 @@ export function findStrayMarkdown(filePaths) {
       rule: "stray-markdown",
       filePath,
       reason:
-        "Markdown outside the documented homes (docs/, .agents/, .github/, test_files/, src/**/README.md, or a root document)",
+        "Markdown outside the documented homes (changelog/, docs/, .agents/, .github/, test_files/, src/**/README.md, or a root document)",
     }));
 }
 

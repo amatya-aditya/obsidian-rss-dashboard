@@ -275,6 +275,7 @@ const SIDEBAR_CALLBACK_NAMES = [
   "onDeleteFeed",
   "onDeleteFolder",
   "onEditFeed",
+  "onExplainSearch",
   "onExportOpml",
   "onFeedClick",
   "onFolderClick",
@@ -295,11 +296,14 @@ const SIDEBAR_CALLBACK_NAMES = [
 ];
 
 const ARTICLE_LIST_CALLBACK_NAMES = [
+  "isArticleSelected",
+  "isArticleSelectionMode",
   "onArticleClick",
   "onArticleControlActivate",
   "onArticleCustomSave",
   "onArticleSave",
   "onArticleUpdate",
+  "onExplainSearch",
   "onFetchCoverImage",
   "onFetchCoverImageQuiet",
   "onFilterChange",
@@ -321,11 +325,16 @@ const ARTICLE_LIST_CALLBACK_NAMES = [
   "onResolveCachedImageUrl",
   "onRestoreCoverImage",
   "onSearch",
-  "onShowShortcuts",
+  "onSearchScopeChange",
+  "onSearchSubmit",
+  "onSelectArticles",
   "onSortChange",
   "onTagsMutated",
+  "onToggleArticleSelection",
   "onToggleSidebar",
   "onToggleViewStyle",
+  "podcastDownloadService",
+  "showSelectArticles",
 ];
 
 beforeEach(() => {

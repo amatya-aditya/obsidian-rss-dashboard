@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   planStagedChecks,
+  formatProgressHeartbeat,
+  formatProgressStart,
   summarizeStep,
+  vitestFileSummary,
 } from "../../scripts/run-staged-checks.mjs";
 
 describe("planStagedChecks", () => {
@@ -30,6 +33,22 @@ describe("planStagedChecks", () => {
       mode: "related",
       files: ["test_files/unit/views/reader.test.ts"],
     });
+  });
+
+  it("runs stylesheet contract tests when a plugin stylesheet changes", () => {
+    expect(planStagedChecks(["src/styles/podcast-player.css"]).tests).toEqual({
+      mode: "styles",
+      files: [],
+    });
+  });
+
+  it("keeps related tests when a stylesheet and code change together", () => {
+    expect(
+      planStagedChecks([
+        "src/styles/podcast-player.css",
+        "src/views/podcast-player.ts",
+      ]).tests,
+    ).toEqual({ mode: "styles", files: ["src/views/podcast-player.ts"] });
   });
 
   it("follows bundled What's New notes and repository scripts to their tests", () => {
@@ -74,6 +93,23 @@ describe("planStagedChecks", () => {
   });
 });
 
+describe("vitestFileSummary", () => {
+  it("extracts the file count from the colored dot reporter summary", () => {
+    expect(
+      vitestFileSummary(
+        "...\n\u001b[1m Test Files \u001b[0m  1 failed | 9 passed (10)\n",
+      ),
+    ).toBe("Test Files 1 failed | 9 passed (10)");
+  });
+
+  it("distinguishes an empty selection from a missing summary", () => {
+    expect(vitestFileSummary("No test files found, exiting with code 0")).toBe(
+      "Test Files 0",
+    );
+    expect(vitestFileSummary("A worker stopped before reporting")).toBe("");
+  });
+});
+
 describe("summarizeStep", () => {
   it("reduces a passing step to one line without its output", () => {
     const summary = summarizeStep(
@@ -98,6 +134,20 @@ describe("summarizeStep", () => {
     expect(summary.ok).toBe(false);
     expect(summary.text).toBe(
       "[pre-commit] Running unit tests... FAILED\nFAIL a.test.ts\nboom\n",
+    );
+  });
+});
+
+describe("related-test progress messages", () => {
+  it("prints a short start message", () => {
+    expect(formatProgressStart("Related unit tests")).toBe(
+      "[pre-commit] Related unit tests started\n",
+    );
+  });
+
+  it("rounds elapsed time up in heartbeat messages", () => {
+    expect(formatProgressHeartbeat("Related unit tests", 18_100)).toBe(
+      "[pre-commit] Related unit tests still running (19s)...\n",
     );
   });
 });

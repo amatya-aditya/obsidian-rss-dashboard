@@ -2,11 +2,14 @@ import { FeedItem } from "../types/types";
 import { App, setIcon, Menu, Notice } from "obsidian";
 import { PodcastEpisodeList } from "../components/podcast-episode-list";
 import { MediaService } from "../services/media-service";
+import type { PodcastDownloadService } from "../services/podcast-download-service";
 import {
   renderEpisodeDetails,
   selectEpisodeNotesHtml,
 } from "./podcast-episode-details";
+import { PodcastSourceSwitch } from "./podcast-source-switch";
 import { createIconButton } from "../utils/icon-button";
+import { createLiveRegion, type LiveRegion } from "../utils/live-region";
 import { windowInstanceOf } from "../utils/platform-utils";
 import { itemAuthorText } from "../utils/item-author";
 import {
@@ -17,6 +20,16 @@ import {
 } from "../utils/podcast-chapters";
 import { SeekBarMarkerLayer } from "../components/seek-bar-marker-layer";
 import {
+  attachLocalDownloadCaveat,
+  describePodcastAudioAction,
+  describePodcastAudioTransfer,
+  isSamePodcastEpisode,
+  LOCAL_DOWNLOAD_CAVEAT,
+  resolvePodcastAudioViewState,
+  type PodcastAudioViewState,
+} from "../components/podcast-audio-state";
+import type { PodcastDownloadProgress } from "../services/podcast-download-transfer";
+import {
   applyTagAppearance,
   DEFAULT_TAG_APPEARANCE_SETTINGS,
   type TagAppearanceSettings,
@@ -24,6 +37,44 @@ import {
 
 /** The speeds the player's control offers, in menu order. */
 const PLAY_SPEEDS: readonly number[] = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+
+/**
+ * What the player says when an audio source it was handed will not play. One
+ * sentence for the failure itself: whichever path reached it, the listener has
+ * the same thing left to try.
+ */
+const PLAYBACK_FAILURE_MESSAGE = "Could not play this episode's audio.";
+
+/**
+ * A cause rather than a failure: the feed carries no audio for this episode, so
+ * waiting or retrying changes nothing. Worded apart so the two are not confused.
+ */
+const MISSING_AUDIO_MESSAGE = "Audio URL not found. Cannot play this podcast.";
+
+/**
+ * The status line's text for a state. The transfer wording is the playlist
+ * row's, so the two surfaces cannot describe the same download differently.
+ */
+function downloadStatusLabel(
+  state: PodcastAudioViewState | null,
+  progress: PodcastDownloadProgress | null,
+): string {
+  switch (state) {
+    case "available":
+      return "Downloaded on this device";
+    case "deletion-pending":
+      return "Deletion pending";
+    case "downloading":
+    case "canceling":
+    case "saving":
+      return progress
+        ? describePodcastAudioTransfer(progress).label
+        : "Downloading…";
+    case "not-downloaded":
+    case null:
+      return "";
+  }
+}
 
 export class PodcastPlayer {
   private container: HTMLElement;
@@ -70,6 +121,43 @@ export class PodcastPlayer {
     flush?: boolean,
   ) => void;
   private onPlaySpeedChange?: (speed: number) => void;
+  private downloadService?: PodcastDownloadService;
+  private unsubscribePodcastDownloads?: () => void;
+  private playlistComponent: PodcastEpisodeList | null = null;
+  private downloadStatusEl: HTMLElement | null = null;
+  private downloadStatusIconEl: HTMLElement | null = null;
+  private downloadStatusTextEl: HTMLElement | null = null;
+  private downloadStatusCaveatEl: HTMLElement | null = null;
+  private downloadStatusActionEl: HTMLButtonElement | null = null;
+  // The source-switch state machine (#1940). Its deps read the player's fields
+  // lazily, so they are safe to declare before the constructor assigns them.
+  private readonly sourceSwitch = new PodcastSourceSwitch({
+    getItem: () => this.currentItem,
+    getAudio: () => this.audioElement,
+    getStoredFile: (item) =>
+      this.downloadService?.findDownloadedEpisode(item) ?? null,
+    getResourcePath: (file) => this.app.vault.getResourcePath(file),
+    playbackSpeed: () => this.defaultPlaySpeed,
+    isPlaying: () => this.isAudioPlaying,
+    onResumeRejected: (error) => {
+      this.isAudioPlaying = false;
+      this.reportPlaybackStartFailure("Failed to resume audio:", error);
+    },
+    onFailure: (source) => this.reportPlaybackFailure(source),
+    repaint: () => this.updateProgressDisplay(),
+  });
+  private renderedDownloadState: PodcastAudioViewState | null = null;
+  /** The card the player draws into, and where its failure message sits. */
+  private playbackErrorHostEl: HTMLElement | null = null;
+  /**
+   * What the player is saying about playback failing, or null. The element is
+   * rebuilt on every render, so the sentence is kept here and redrawn.
+   */
+  private playbackError: string | null = null;
+  /** The source whose failure is already being reported, so it speaks once. */
+  private playbackErrorSource: string | null = null;
+  private playbackErrorEl: HTMLElement | null = null;
+  private playbackStatusRegion: LiveRegion | null = null;
 
   private playerEl: HTMLElement | null = null;
   private playButton: HTMLElement | null = null;
@@ -88,6 +176,7 @@ export class PodcastPlayer {
   private sleepTimerEndTime: number | null = null;
   private stopAtEndOfEpisode = false;
   private sleepTimerButton: HTMLElement | null = null;
+  private sleepTimerMenu: Menu | null = null;
   private sleepTimerIconEl: HTMLElement | null = null;
   private sleepTimerTextEl: HTMLElement | null = null;
 
@@ -112,6 +201,7 @@ export class PodcastPlayer {
     onPlaySpeedChange?: (speed: number) => void,
     chapterMarkersEnabled = true,
     sleepTimerBandEnabled = true,
+    options?: { downloadService?: PodcastDownloadService },
   ) {
     this.container = container;
     this.app = app;
@@ -127,6 +217,22 @@ export class PodcastPlayer {
     this.onEpisodeSelected = onEpisodeSelected;
     this.onPlaybackProgress = onPlaybackProgress;
     this.onPlaySpeedChange = onPlaySpeedChange;
+    this.downloadService = options?.downloadService;
+    this.unsubscribePodcastDownloads = this.downloadService?.subscribe(
+      (item) => {
+        if (item) {
+          this.playlistComponent?.refreshAudioDownloadState(item);
+          if (isSamePodcastEpisode(item, this.currentItem)) {
+            this.renderDownloadStatus();
+            this.sourceSwitch.sync();
+          }
+        } else {
+          this.replacePlaylistSection();
+          this.renderDownloadStatus();
+          this.sourceSwitch.sync();
+        }
+      },
+    );
   }
 
   setPlaylist(playlist: FeedItem[]) {
@@ -173,6 +279,13 @@ export class PodcastPlayer {
 
     this.currentItem = item;
     this.hasAudioForCurrentItem = !!resolvedAudioUrl;
+    this.sourceSwitch.reset(item);
+    // A new episode starts without the previous one's failure on screen; an
+    // episode with no audio says so from the start, without announcing it.
+    this.playbackError = this.hasAudioForCurrentItem
+      ? null
+      : MISSING_AUDIO_MESSAGE;
+    this.playbackErrorSource = null;
     this.currentNotesHtml = selectEpisodeNotesHtml(item);
     this.chapters = [];
     this.currentPlaylistIndex = this.playlist.findIndex(
@@ -184,6 +297,8 @@ export class PodcastPlayer {
     }
 
     this.render();
+    this.renderDownloadStatus();
+
     this.syncAudioElementToItem(item, autoplay);
   }
 
@@ -198,10 +313,70 @@ export class PodcastPlayer {
     return resolvedAudioUrl;
   }
 
+  /**
+   * Says that playback stopped, in the player and once through its status
+   * region. Only a source with nothing left to try reports this: a fallback
+   * that works, and the ordinary switch, stay silent (ADR 0049).
+   */
+  private reportPlaybackFailure(source: string | null): void {
+    if (
+      this.playbackError === PLAYBACK_FAILURE_MESSAGE &&
+      this.playbackErrorSource === source
+    ) {
+      return;
+    }
+    this.playbackErrorSource = source;
+    this.playbackError = PLAYBACK_FAILURE_MESSAGE;
+    this.renderPlaybackError();
+    this.playbackStatusRegion?.announce(PLAYBACK_FAILURE_MESSAGE);
+  }
+
+  /**
+   * A press that could not start playback. The button goes back to paused and
+   * the player says why, so a failed play is not a control that does nothing.
+   */
+  private reportPlaybackStartFailure(reason: string, error: unknown): void {
+    this.updatePlayButtonIcon(false);
+    console.error(reason, error);
+    this.reportPlaybackFailure(this.sourceSwitch.appliedSource());
+  }
+
+  /** Takes the message back once a source plays again, or the episode changes. */
+  private clearPlaybackFailure(): void {
+    if (this.playbackError === null) return;
+    this.playbackError = null;
+    this.playbackErrorSource = null;
+    this.renderPlaybackError();
+  }
+
+  /**
+   * Keeps the player's one failure block in step with {@link playbackError}.
+   * The node is created on demand and removed when nothing is wrong, so a
+   * working player carries no empty error surface and no stretch of blank space.
+   */
+  private renderPlaybackError(): void {
+    const host = this.playbackErrorHostEl;
+    if (!host) return;
+    if (this.playbackError === null) {
+      this.playbackErrorEl?.remove();
+      this.playbackErrorEl = null;
+      return;
+    }
+    if (!this.playbackErrorEl) {
+      this.playbackErrorEl = host.createDiv({ cls: "podcast-player-error" });
+    }
+    this.playbackErrorEl.setText(this.playbackError);
+  }
+
   private syncAudioElementToItem(item: FeedItem, autoplay: boolean): void {
     if (this.audioElement) {
-      if (item.audioUrl) {
-        this.audioElement.src = item.audioUrl;
+      const downloadedFile = this.downloadService?.findDownloadedEpisode(item);
+      const audioSource = downloadedFile
+        ? this.app.vault.getResourcePath(downloadedFile)
+        : item.audioUrl;
+      if (audioSource) {
+        this.sourceSwitch.applySource(audioSource);
+        this.audioElement.src = audioSource;
         this.audioElement.load();
         this.audioElement.playbackRate = this.defaultPlaySpeed;
         this.audioElement.defaultPlaybackRate = this.defaultPlaySpeed;
@@ -217,11 +392,11 @@ export class PodcastPlayer {
         if (autoplay) {
           this.updatePlayButtonIcon(true);
           void this.audioElement.play().catch((error) => {
-            this.updatePlayButtonIcon(false);
-            console.error("Failed to play audio:", error);
+            this.reportPlaybackStartFailure("Failed to play audio:", error);
           });
         }
       } else {
+        this.sourceSwitch.applySource(null);
         this.audioElement.pause();
         this.audioElement.src = "";
         this.audioElement.load();
@@ -273,6 +448,7 @@ export class PodcastPlayer {
   private render(): void {
     const item = this.currentItem;
     if (!item) return;
+    this.sourceSwitch.clearPending();
     this.endSeekDrag?.();
     this.markerLayer?.destroy();
     this.markerLayer = null;
@@ -281,12 +457,14 @@ export class PodcastPlayer {
     this.chapterLabelEl = null;
     this.progressFilledEl = null;
     this.sleepBandEl = null;
+    this.sleepTimerMenu?.hide();
     this.container.empty();
 
     const podcastContainer = this.container.createDiv({
       cls: "rss-reader-podcast-container",
     });
     podcastContainer.setAttribute("data-podcast-theme", this.theme);
+    this.playbackErrorEl = null;
 
     this.renderAudioElement(podcastContainer, item);
 
@@ -301,16 +479,31 @@ export class PodcastPlayer {
     });
 
     this.renderInfoSection(mainControlsRow, item);
-    this.renderTransportSection(mainControlsRow, podcastContainer);
+    this.renderTransportSection(mainControlsRow);
     this.renderToolsSection(mainControlsRow);
+    // Between the controls and the progress bar, so a listener who just pressed
+    // play reads it without hunting down the card.
+    this.playbackErrorHostEl = this.playerEl.createDiv({
+      cls: "podcast-playback-error-host",
+    });
     this.renderProgressArea();
 
     this.updateProgressDisplay();
+
+    this.renderPlaybackError();
 
     this.renderEpisodeDetailsUnderProgress();
 
     this.playlistWindowStart = undefined;
     this.renderPlaylistSection();
+
+    // Created last so the region sits after every element a render builds, and
+    // empty: a region is announced when something is written into it, not when
+    // it appears. Only a failure that happens from here speaks.
+    this.playbackStatusRegion = createLiveRegion(
+      podcastContainer,
+      "podcast-playback-announcer rss-dashboard-visually-hidden",
+    );
   }
 
   private renderAudioElement(
@@ -325,14 +518,22 @@ export class PodcastPlayer {
       this.audioElement.src = item.audioUrl;
     }
     this.isAudioPlaying = false;
+    this.audioElement.addEventListener("error", () =>
+      this.sourceSwitch.onError(),
+    );
     this.audioElement.onplay = () => {
       this.isAudioPlaying = true;
+      // A switch applies the play state the listener has now, not the one it
+      // had when it started waiting for a slow source.
+      this.sourceSwitch.setResumeIntent(true);
       this.updatePlayButtonIcon(true);
       this.startProgressTracking();
       this.updateSleepBand(true);
+      this.clearPlaybackFailure();
     };
     this.audioElement.onpause = () => {
       this.isAudioPlaying = false;
+      this.sourceSwitch.setResumeIntent(false);
       this.updatePlayButtonIcon(false);
       this.stopProgressTracking();
       this.saveProgress(true);
@@ -344,9 +545,13 @@ export class PodcastPlayer {
     };
     this.audioElement.onratechange = () => this.updateSleepBand(true);
     this.audioElement.onloadedmetadata = () => {
+      this.sourceSwitch.onMetadata();
       this.updateProgressDisplay();
       this.syncChapterMarkers();
       this.updateSleepBand(true);
+      // A source that reports metadata can be played, so whatever went wrong
+      // before this is no longer what the player is looking at.
+      this.clearPlaybackFailure();
     };
     this.audioElement.onended = () => {
       this.isAudioPlaying = false;
@@ -394,15 +599,47 @@ export class PodcastPlayer {
       cls: "podcast-meta-display",
       text: `${item.feedTitle}${itemAuthorText(item) ? " - " + itemAuthorText(item) : ""}`,
     });
+    this.downloadStatusEl = textInfo.createDiv({
+      cls: "podcast-download-status",
+      // A playlist row announces this episode unless the feed has only one
+      // episode (no list is drawn), so only then does this line speak up —
+      // otherwise a transfer would be read out twice on every progress tick.
+      attr: {
+        role: "status",
+        "aria-live": this.playlist.length > 1 ? "off" : "polite",
+      },
+    });
+    this.downloadStatusIconEl = this.downloadStatusEl.createSpan({
+      cls: "podcast-download-status-icon",
+      attr: { "aria-hidden": "true" },
+    });
+    setIcon(this.downloadStatusIconEl, "check");
+    this.downloadStatusTextEl = this.downloadStatusEl.createSpan({
+      cls: "podcast-download-status-text",
+    });
+    // Keep the local-only sync caveat in the status region for screen readers.
+    // The visible caveat stays the hover/focus tooltip attached below.
+    this.downloadStatusCaveatEl = this.downloadStatusEl.createSpan({
+      cls: "rss-dashboard-visually-hidden",
+      text: LOCAL_DOWNLOAD_CAVEAT,
+    });
+    this.downloadStatusCaveatEl.hidden = true;
+    attachLocalDownloadCaveat(this.downloadStatusTextEl, {
+      hover: true,
+      when: () => this.downloadStatusCarriesCaveat(),
+      // The accessible name below carries the caveat, so the tooltip does not
+      // also describe the control and read the sentence twice.
+      describeByFocus: false,
+    });
+    // A re-render builds fresh nodes, so the cached state must not skip them.
+    this.renderedDownloadState = null;
+    this.renderDownloadStatus();
 
     // Tags section
     this.renderTagStrip(infoSection, item.tags);
   }
 
-  private renderTransportSection(
-    mainControlsRow: HTMLElement,
-    podcastContainer: HTMLElement,
-  ): void {
+  private renderTransportSection(mainControlsRow: HTMLElement): void {
     // Center: transport controls
     const transportSection = mainControlsRow.createDiv({
       cls: "podcast-transport-section",
@@ -418,9 +655,8 @@ export class PodcastPlayer {
     this.updateShuffleButton();
 
     const seekBack = () => {
-      if (this.audioElement) {
-        this.seekTo(Math.max(0, this.audioElement.currentTime - 30));
-      }
+      if (!this.audioElement) return;
+      this.seekTo(Math.max(0, this.sourceSwitch.position() - 30));
     };
     const rewindBtn = createIconButton({
       parent: transportSection,
@@ -445,23 +681,14 @@ export class PodcastPlayer {
       this.playButton.addClass("is-disabled");
     }
 
-    if (!this.hasAudioForCurrentItem) {
-      const errorText = "Audio URL not found. Cannot play this podcast.";
-      podcastContainer.createDiv({
-        cls: "podcast-player-error",
-        text: errorText,
-      });
-    }
-
     const seekForward = () => {
-      if (this.audioElement) {
-        this.seekTo(
-          Math.min(
-            this.audioElement.duration || Infinity,
-            this.audioElement.currentTime + 30,
-          ),
-        );
-      }
+      if (!this.audioElement) return;
+      this.seekTo(
+        Math.min(
+          this.sourceSwitch.duration() ?? Infinity,
+          this.sourceSwitch.position() + 30,
+        ),
+      );
     };
     const forwardBtn = createIconButton({
       parent: transportSection,
@@ -500,12 +727,28 @@ export class PodcastPlayer {
     this.speedButtonEl.onchange = () => this.applySelectedPlaySpeed();
 
     // Sleep timer button
+    let menuWasOpenOnPress = false;
     this.sleepTimerButton = createIconButton({
       parent: toolsSection,
       cls: "rss-sleep-timer-btn clickable-icon",
       label: "Sleep timer",
       icon: "moon",
-      onClick: (e) => this.showSleepTimerMenu(e),
+      hasPopup: "menu",
+      expanded: false,
+      onClick: (event) => {
+        const close =
+          this.sleepTimerMenu || (event.detail > 0 && menuWasOpenOnPress);
+        menuWasOpenOnPress = false;
+        if (close) {
+          this.sleepTimerMenu?.hide();
+          return;
+        }
+        this.showSleepTimerMenu(event);
+      },
+    });
+    this.sleepTimerButton.addEventListener("pointerdown", () => {
+      // The native menu may close on outside mousedown before click reaches us.
+      menuWasOpenOnPress = Boolean(this.sleepTimerMenu);
     });
     // The button holds the icon and a countdown, so the icon moves into its own
     // span that the countdown state can hide.
@@ -651,8 +894,7 @@ export class PodcastPlayer {
   /** Seek without changing play or pause state, redrawing the sleep band now. */
   private seekTo(seconds: number): void {
     if (!this.audioElement) return;
-    this.audioElement.currentTime = seconds;
-    this.updateProgressDisplay();
+    this.sourceSwitch.seek(seconds);
     this.updateSleepBand(true);
   }
 
@@ -675,21 +917,21 @@ export class PodcastPlayer {
           0,
           Math.min(1, (clientX - rect.left) / rect.width),
         );
-        const duration = this.getFiniteDuration();
+        const duration = this.sourceSwitch.duration();
         return duration === null ? 0 : percent * duration;
       };
 
       progressBar.addEventListener("click", (e) => {
-        if (!this.audioElement || this.getFiniteDuration() === null) return;
+        if (!this.audioElement || this.sourceSwitch.duration() === null) return;
         this.seekTo(getSeekTime(e));
       });
 
       progressBar.addEventListener("mousedown", (_e) => {
-        if (this.getFiniteDuration() === null) return;
+        if (this.sourceSwitch.duration() === null) return;
         isDragging = true;
         const moveHandler = (moveEvent: MouseEvent) => {
           if (!isDragging || !this.audioElement) return;
-          if (this.getFiniteDuration() === null) return;
+          if (this.sourceSwitch.duration() === null) return;
           this.seekTo(getSeekTime(moveEvent));
         };
         const upHandler = () => {
@@ -705,11 +947,11 @@ export class PodcastPlayer {
       });
 
       progressBar.addEventListener("touchstart", (_e) => {
-        if (this.getFiniteDuration() === null) return;
+        if (this.sourceSwitch.duration() === null) return;
         isDragging = true;
         const moveHandler = (moveEvent: TouchEvent) => {
           if (!isDragging || !this.audioElement) return;
-          if (this.getFiniteDuration() === null) return;
+          if (this.sourceSwitch.duration() === null) return;
           this.seekTo(getSeekTime(moveEvent));
         };
         const upHandler = () => {
@@ -736,7 +978,7 @@ export class PodcastPlayer {
   }
 
   private renderPlaylistSection(): void {
-    new PodcastEpisodeList(this.container, {
+    const list = new PodcastEpisodeList(this.container, {
       episodes: this.playlist,
       activeEpisodeGuid: this.currentItem?.guid,
       theme: this.theme,
@@ -746,6 +988,22 @@ export class PodcastPlayer {
       visibleCount: this.episodeVisibleCount,
       progressData: this.progressData,
       tagAppearanceSettings: this.tagAppearanceSettings,
+      getAudioDownloadState: (episode) =>
+        this.downloadService?.getAudioFileState(episode) ?? "not-downloaded",
+      getAudioDownloadProgress: (episode) =>
+        this.downloadService?.getDownloadProgress(episode) ?? null,
+      onDownloadRequested: (episode) => {
+        void this.downloadService?.downloadEpisode(episode);
+      },
+      onCancelDownloadRequested: (episode) => {
+        this.downloadService?.cancelDownload(episode);
+      },
+      onDeleteRequested: (episode) => {
+        void this.downloadService?.queueDeleteEpisode(episode);
+      },
+      onUndoDeleteRequested: (episode) => {
+        this.downloadService?.undoDeleteEpisode(episode);
+      },
       onEpisodeSelected: (episode) => {
         this.loadEpisode(episode, undefined, {
           notify: true,
@@ -760,7 +1018,9 @@ export class PodcastPlayer {
       onVisibleCountChanged: (count) => {
         this.episodeVisibleCount = count;
       },
-    }).render();
+    });
+    this.playlistComponent = list;
+    list.render();
   }
 
   private replacePlaylistSection(): void {
@@ -769,6 +1029,123 @@ export class PodcastPlayer {
       .forEach((el) => el.remove());
 
     this.renderPlaylistSection();
+  }
+
+  /**
+   * The live status line under the episode's meta row. It reads the shared
+   * download service directly, so a transfer or a queued deletion started on
+   * any other surface reaches it without a re-render.
+   */
+  private renderDownloadStatus(): void {
+    const statusEl = this.downloadStatusEl;
+    const textEl = this.downloadStatusTextEl;
+    const iconEl = this.downloadStatusIconEl;
+    if (!statusEl || !textEl || !iconEl) return;
+
+    const item = this.currentItem;
+    const service = this.downloadService;
+    const state =
+      item && service ? resolvePodcastAudioViewState(service, item) : null;
+    const progress = item && service ? service.getDownloadProgress(item) : null;
+
+    if (state !== this.renderedDownloadState) {
+      this.renderedDownloadState = state;
+      this.renderDownloadStatusState(statusEl, textEl, iconEl, state, progress);
+    }
+
+    const label = downloadStatusLabel(state, progress);
+    if (textEl.textContent !== label) textEl.setText(label);
+    // The hidden caveat belongs to the states that describe local audio, and a
+    // re-render of the status (not just its text) has to follow the state.
+    if (this.downloadStatusCaveatEl) {
+      this.downloadStatusCaveatEl.hidden = !this.downloadStatusCarriesCaveat();
+    }
+  }
+
+  private renderDownloadStatusState(
+    statusEl: HTMLElement,
+    textEl: HTMLElement,
+    iconEl: HTMLElement,
+    state: PodcastAudioViewState | null,
+    progress: PodcastDownloadProgress | null,
+  ): void {
+    // A state change rebuilds the pill (downloading → canceling, queued →
+    // undone), so a keyboard user's focus moves to its replacement.
+    const hadFocus =
+      this.downloadStatusActionEl !== null &&
+      this.downloadStatusActionEl === statusEl.ownerDocument.activeElement;
+    this.downloadStatusActionEl?.remove();
+    this.downloadStatusActionEl = null;
+
+    const transfer =
+      state === "downloading" || state === "canceling" || state === "saving";
+    statusEl.toggleClass("is-downloaded", state === "available");
+    statusEl.toggleClass("is-transfer", transfer);
+    statusEl.toggleClass("is-pending", state === "deletion-pending");
+    iconEl.hidden = state !== "available";
+    // Keyboard reach for the local-only caveat, which only these states carry.
+    if (state === "available" || state === "deletion-pending") {
+      textEl.setAttribute("tabindex", "0");
+    } else {
+      textEl.removeAttribute("tabindex");
+    }
+
+    if (transfer) {
+      const face = describePodcastAudioAction("downloading");
+      this.downloadStatusActionEl = this.createDownloadStatusAction(
+        face.label,
+        face.icon,
+        Boolean(progress && describePodcastAudioTransfer(progress).disabled),
+        (service, item) => service.cancelDownload(item),
+      );
+    } else if (state === "deletion-pending") {
+      const face = describePodcastAudioAction("deletion-pending");
+      this.downloadStatusActionEl = this.createDownloadStatusAction(
+        face.label,
+        face.icon,
+        false,
+        (service, item) => service.undoDeleteEpisode(item),
+      );
+    }
+
+    if (hadFocus) {
+      (this.downloadStatusActionEl ?? textEl).focus({ preventScroll: true });
+    }
+  }
+
+  private createDownloadStatusAction(
+    label: string,
+    icon: string,
+    disabled: boolean,
+    run: (service: PodcastDownloadService, item: FeedItem) => void,
+  ): HTMLButtonElement | null {
+    const statusEl = this.downloadStatusEl;
+    const item = this.currentItem;
+    const service = this.downloadService;
+    if (!statusEl || !item || !service) return null;
+    const button = statusEl.createEl("button", {
+      cls: "podcast-download-status-action",
+      attr: {
+        type: "button",
+        "aria-label": `${label} podcast download for ${item.title}`,
+      },
+    });
+    setIcon(button, icon);
+    button.createSpan({ text: label });
+    if (disabled) button.setAttribute("aria-disabled", "true");
+    button.addEventListener("click", () => {
+      if (button.getAttribute("aria-disabled") === "true") return;
+      run(service, item);
+    });
+    return button;
+  }
+
+  /** Whether the local-only caveat applies to the state on screen. */
+  private downloadStatusCarriesCaveat(): boolean {
+    return (
+      this.renderedDownloadState === "available" ||
+      this.renderedDownloadState === "deletion-pending"
+    );
   }
 
   private createCoverPlaceholder(container: HTMLElement): HTMLElement {
@@ -870,8 +1247,7 @@ export class PodcastPlayer {
         this.audioElement.currentTime = 0;
         this.updatePlayButtonIcon(true);
         void this.audioElement.play().catch((error) => {
-          this.updatePlayButtonIcon(false);
-          console.error("Failed to play audio:", error);
+          this.reportPlaybackStartFailure("Failed to play audio:", error);
         });
       }
     } else {
@@ -891,13 +1267,21 @@ export class PodcastPlayer {
     }
 
     if (this.stopAtEndOfEpisode) {
-      this.audioElement?.pause();
+      this.pausePlayback();
       this.clearSleepTimer();
     }
   }
 
   private showSleepTimerMenu(event: MouseEvent): void {
+    const button = this.sleepTimerButton;
+    if (!button) return;
     const menu = new Menu();
+    this.sleepTimerMenu = menu;
+    button.setAttribute("aria-expanded", "true");
+    menu.onHide(() => {
+      if (this.sleepTimerMenu === menu) this.sleepTimerMenu = null;
+      button.setAttribute("aria-expanded", "false");
+    });
 
     const options = [
       { label: "Off", action: () => this.clearSleepTimer() },
@@ -916,6 +1300,7 @@ export class PodcastPlayer {
       menu.addItem((item) => {
         item.setTitle(opt.label);
         item.onClick(() => {
+          if (this.sleepTimerMenu === menu) menu.hide();
           if (opt.action) opt.action();
           else if (opt.minutes) this.setSleepTimer(opt.minutes);
         });
@@ -933,11 +1318,14 @@ export class PodcastPlayer {
       });
     });
 
-    if (event.detail === 0 && this.sleepTimerButton) {
+    if (event.detail === 0) {
       // Enter or Space on the button arrives as a click with no pointer
       // position (detail 0), so open under the button
-      const rect = this.sleepTimerButton.getBoundingClientRect();
-      menu.showAtPosition({ x: rect.left, y: rect.bottom });
+      const rect = button.getBoundingClientRect();
+      menu.showAtPosition(
+        { x: rect.left, y: rect.bottom },
+        button.ownerDocument,
+      );
     } else {
       menu.showAtMouseEvent(event);
     }
@@ -955,7 +1343,7 @@ export class PodcastPlayer {
       this.sleepTimerId = window.setInterval(() => {
         const remaining = (this.sleepTimerEndTime || 0) - Date.now();
         if (remaining <= 0) {
-          this.audioElement?.pause();
+          this.pausePlayback();
           this.clearSleepTimer();
         } else {
           this.updateSleepTimerDisplay();
@@ -1034,7 +1422,7 @@ export class PodcastPlayer {
       return;
     }
 
-    const duration = this.getFiniteDuration();
+    const duration = this.sourceSwitch.duration();
     if (!this.isSleepTimerActive() || duration === null) {
       band.hidden = true;
       return;
@@ -1042,7 +1430,7 @@ export class PodcastPlayer {
     if (!force && !this.isAudioPlaying && !band.hidden) return;
 
     const currentTime = Math.min(
-      Math.max(this.audioElement?.currentTime ?? 0, 0),
+      Math.max(this.sourceSwitch.position(), 0),
       duration,
     );
     let projectedEnd = duration;
@@ -1065,11 +1453,32 @@ export class PodcastPlayer {
     if (!this.audioElement) return;
     if (!this.currentItem?.audioUrl) return;
 
-    if (this.audioElement.paused) {
-      void this.audioElement.play();
-    } else {
-      this.audioElement.pause();
+    // The element has already paused itself while it waits for a switched-in
+    // source, so the player's own state is what the button reflects.
+    if (this.isAudioPlaying) {
+      this.pausePlayback();
+      return;
     }
+
+    void this.audioElement.play().catch((error) => {
+      this.reportPlaybackStartFailure("Failed to play audio:", error);
+    });
+  }
+
+  /**
+   * Pauses playback, keeping the intent in the player. A source switch in
+   * flight must not resume afterwards, and `pause()` on the element cannot say
+   * so: it is already paused while the new source opens, and pausing a paused
+   * element fires no event.
+   */
+  private pausePlayback(): void {
+    if (!this.audioElement) return;
+    this.sourceSwitch.setResumeIntent(false);
+    this.isAudioPlaying = false;
+    this.updatePlayButtonIcon(false);
+    this.stopProgressTracking();
+    this.saveProgress(true);
+    this.audioElement.pause();
   }
 
   /**
@@ -1202,7 +1611,7 @@ export class PodcastPlayer {
    * (AC-008, AC-009). The label is also the progress area's accessible name.
    */
   private updateChapterState(): void {
-    const seconds = this.audioElement?.currentTime ?? 0;
+    const seconds = this.sourceSwitch.position();
     this.markerLayer?.setActiveTime(seconds);
     const label = this.chapterLabelEl;
     if (!label || !this.markerLayer) return;
@@ -1239,18 +1648,18 @@ export class PodcastPlayer {
 
   private updateProgressDisplay(): void {
     if (!this.audioElement) return;
-    const currentTime = this.formatTime(this.audioElement.currentTime);
+    this.sourceSwitch.recordElementPosition();
+    const position = this.sourceSwitch.position();
+    const currentTime = this.formatTime(position);
     if (this.currentTimeEl) {
       this.currentTimeEl.textContent = currentTime;
     }
     // Live streams and media of unknown length report Infinity (or NaN before
     // metadata loads). Show the neutral initial state instead of formatting or
     // assigning a non-finite value, which throws on <progress>.max.
-    const mediaDuration = this.getFiniteDuration();
+    const mediaDuration = this.sourceSwitch.duration();
     const hasDuration = mediaDuration !== null;
-    const percent = hasDuration
-      ? (this.audioElement.currentTime / mediaDuration) * 100
-      : 0;
+    const percent = hasDuration ? (position / mediaDuration) * 100 : 0;
 
     if (this.durationEl) {
       this.durationEl.textContent = hasDuration
@@ -1259,9 +1668,7 @@ export class PodcastPlayer {
     }
 
     if (this.progressBarEl) {
-      this.progressBarEl.value = hasDuration
-        ? this.audioElement.currentTime
-        : 0;
+      this.progressBarEl.value = hasDuration ? position : 0;
       this.progressBarEl.max = hasDuration ? mediaDuration : 1;
     }
 
@@ -1333,6 +1740,22 @@ export class PodcastPlayer {
   }
 
   destroy(): void {
+    this.sleepTimerMenu?.hide();
+    this.sourceSwitch.dispose();
+    this.unsubscribePodcastDownloads?.();
+    this.unsubscribePodcastDownloads = undefined;
+    this.playlistComponent = null;
+    this.downloadStatusEl = null;
+    this.downloadStatusIconEl = null;
+    this.downloadStatusTextEl = null;
+    this.downloadStatusCaveatEl = null;
+    this.downloadStatusActionEl = null;
+    this.renderedDownloadState = null;
+    this.playbackErrorHostEl = null;
+    this.playbackErrorEl = null;
+    this.playbackStatusRegion = null;
+    this.playbackError = null;
+    this.playbackErrorSource = null;
     this.endSeekDrag?.();
     this.stopProgressTracking();
     this.clearSleepTimer();

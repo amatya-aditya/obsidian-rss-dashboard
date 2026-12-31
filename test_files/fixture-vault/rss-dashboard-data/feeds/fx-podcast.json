@@ -8,7 +8,7 @@
       "title": "Fixture episode 5",
       "link": "https://example.com/rss-dashboard-fixture/podcast/5",
       "description": "<p>Vector pilot lantern summit channel stanza sample amber forest stanza sketch binder copper. River orbit binder marble pilot engine velvet marks tangent moves module river simple. Radar mirror bramble rapid vector reader quarry draft. Vector token marble channel bramble lantern marble sample module thread quill calm.</p>\n<p>Quill finds meadow cipher window notebook yarrow folder quarry. Ribbon stanza finds channel marks yarrow curious fixture gentle quiet harbor summit harbor. Moves timber marble cedar anchor calm beacon yarrow planner simple. Harbor delta checks calm fixture garden vector pebble moves copper folder crescent notebook linen velvet ledger.</p>",
-      "content": "<p>Vector pilot lantern summit channel stanza sample amber forest stanza sketch binder copper. River orbit binder marble pilot engine velvet marks tangent moves module river simple. Radar mirror bramble rapid vector reader quarry draft. Vector token marble channel bramble lantern marble sample module thread quill calm.</p>\n<p>Quill finds meadow cipher window notebook yarrow folder quarry. Ribbon stanza finds channel marks yarrow curious fixture gentle quiet harbor summit harbor. Moves timber marble cedar anchor calm beacon yarrow planner simple. Harbor delta checks calm fixture garden vector pebble moves copper folder crescent notebook linen velvet ledger.</p>",
+      "content": "<p>Vector pilot lantern summit channel stanza sample amber forest stanza sketch binder copper. River orbit binder marble pilot engine velvet marks tangent moves module river simple. Radar mirror bramble rapid vector reader quarry draft. Vector token marble channel bramble lantern marble sample module thread quill calm.</p>\n<p>Quill finds meadow cipher window notebook yarrow folder quarry. Ribbon stanza finds channel marks yarrow curious fixture gentle quiet harbor summit harbor. Moves timber marble cedar anchor calm beacon yarrow planner simple. Harbor delta checks calm fixture garden vector pebble moves copper folder crescent notebook linen velvet ledger.</p><p>Chapters</p><p>00:00 Cold open<br>02:30 The harbour feed<br>05:00 Offline listening<br>08:00 Wrap-up</p>",
       "pubDate": "Mon, 31 Aug 2026 12:00:00 GMT",
       "guid": "https://example.com/rss-dashboard-fixture/podcast/guid-5",
       "feedTitle": "The Changelog (fixture)",
@@ -17,17 +17,17 @@
       "summary": "Vector pilot lantern summit channel stanza sample amber forest stanza sketch binder copper. River orbit binder marble pilot engine velvet marks tangent moves module river simple. Radar mirror bramble rapid vector reader quarry draft. Vector token marble channel bramble lantern marble sample module thread quill calm.",
       "author": "Fixture Hosts",
       "mediaType": "podcast",
-      "audioUrl": "https://example.com/rss-dashboard-fixture/podcast/episode-5.mp3",
-      "duration": "00:48:10",
+      "audioUrl": "http://127.0.0.1:8787/podcast-audio.wav?episode=5",
+      "duration": "00:10:00",
       "explicit": false,
       "image": "https://picsum.photos/seed/rss-fixture-podcast-art/800/450",
       "episodeType": "full",
       "season": 1,
       "episode": 5,
       "enclosure": {
-        "url": "https://example.com/rss-dashboard-fixture/podcast/episode-5.mp3",
-        "type": "audio/mpeg",
-        "length": "0"
+        "url": "http://127.0.0.1:8787/podcast-audio.wav?episode=5",
+        "type": "audio/wav",
+        "length": "9600044"
       }
     },
     {
@@ -43,17 +43,17 @@
       "summary": "Anchor steady module island meadow signal pilot quill compass kernel paper clover steady ember draft. Corridor planner sorts table keeps simple granite engine gallery. Opens opens linen pixel forest atlas opens timber harbor table archive zephyr signal. Calm forest steady curious corridor lantern kernel quiet thread.",
       "author": "Fixture Hosts",
       "mediaType": "podcast",
-      "audioUrl": "https://example.com/rss-dashboard-fixture/podcast/episode-4.mp3",
-      "duration": "01:02:45",
+      "audioUrl": "http://127.0.0.1:8787/podcast-audio.wav?episode=4",
+      "duration": "00:10:00",
       "explicit": false,
       "image": "https://picsum.photos/seed/rss-fixture-podcast-art/800/450",
       "episodeType": "full",
       "season": 1,
       "episode": 4,
       "enclosure": {
-        "url": "https://example.com/rss-dashboard-fixture/podcast/episode-4.mp3",
-        "type": "audio/mpeg",
-        "length": "0"
+        "url": "http://127.0.0.1:8787/podcast-audio.wav?episode=4",
+        "type": "audio/wav",
+        "length": "9600044"
       }
     },
     {
@@ -69,17 +69,17 @@
       "summary": "Meadow tangent binder careful signal ledger granite stanza outline rapid river patient tangent keeps. Marks zephyr pebble lantern token planner builds beacon index river orbit quill amber. Careful kernel amber anchor moves window anchor moves zephyr marks delta. Planner vector folder river field outline gallery lantern.",
       "author": "Fixture Hosts",
       "mediaType": "podcast",
-      "audioUrl": "https://example.com/rss-dashboard-fixture/podcast/episode-3.mp3",
-      "duration": "00:55:00",
+      "audioUrl": "http://127.0.0.1:8787/podcast-audio.wav?episode=3",
+      "duration": "00:10:00",
       "explicit": false,
       "image": "https://picsum.photos/seed/rss-fixture-podcast-art/800/450",
       "episodeType": "full",
       "season": 1,
       "episode": 3,
       "enclosure": {
-        "url": "https://example.com/rss-dashboard-fixture/podcast/episode-3.mp3",
-        "type": "audio/mpeg",
-        "length": "0"
+        "url": "http://127.0.0.1:8787/podcast-audio.wav?episode=3",
+        "type": "audio/wav",
+        "length": "9600044"
       }
     },
     {
@@ -95,17 +95,17 @@
       "summary": "Harbor moves timber bramble field calm island moves pilot gentle marks useful folder vector atlas corridor. Marble beacon gallery engine window patient careful meadow builds table meadow sketch channel. Signal corridor timber careful vector river reads ember useful. Velvet bramble timber thread field fixture curious patient fixture garden spindle paper.",
       "author": "Fixture Hosts",
       "mediaType": "podcast",
-      "audioUrl": "https://example.com/rss-dashboard-fixture/podcast/episode-2.mp3",
-      "duration": "00:39:30",
+      "audioUrl": "http://127.0.0.1:8787/podcast-audio.wav?episode=2",
+      "duration": "00:10:00",
       "explicit": false,
       "image": "https://picsum.photos/seed/rss-fixture-podcast-art/800/450",
       "episodeType": "full",
       "season": 1,
       "episode": 2,
       "enclosure": {
-        "url": "https://example.com/rss-dashboard-fixture/podcast/episode-2.mp3",
-        "type": "audio/mpeg",
-        "length": "0"
+        "url": "http://127.0.0.1:8787/podcast-audio.wav?episode=2",
+        "type": "audio/wav",
+        "length": "9600044"
       }
     },
     {
@@ -121,17 +121,17 @@
       "summary": "Reads quarry opens window pixel folder pilot pixel yarrow ledger sketch river meadow ledger trail. Mirror paper draft gallery atlas opens steady tangent tangent. Atlas radar channel pebble keeps gallery draft field. Tests gallery keeps atlas finds compass simple careful curious pixel pebble cedar.",
       "author": "Fixture Hosts",
       "mediaType": "podcast",
-      "audioUrl": "https://example.com/rss-dashboard-fixture/podcast/episode-1.mp3",
-      "duration": "00:12:05",
+      "audioUrl": "http://127.0.0.1:8787/podcast-audio.wav?episode=1",
+      "duration": "00:10:00",
       "explicit": false,
       "image": "https://picsum.photos/seed/rss-fixture-podcast-art/800/450",
       "episodeType": "trailer",
       "season": 1,
       "episode": 1,
       "enclosure": {
-        "url": "https://example.com/rss-dashboard-fixture/podcast/episode-1.mp3",
-        "type": "audio/mpeg",
-        "length": "0"
+        "url": "http://127.0.0.1:8787/podcast-audio.wav?episode=1",
+        "type": "audio/wav",
+        "length": "9600044"
       }
     }
   ]

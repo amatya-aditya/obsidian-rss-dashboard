@@ -16,6 +16,11 @@ export type TagsDropdownPortalOptions = {
   onPersistSettings?: () => Promise<void> | void;
   onAfterSettingsTagsMutated?: () => void;
   /**
+   * Reader-backed menus confirm before deleting the shared tag definition.
+   * Draft menus such as Starred import keep their local deletion behavior.
+   */
+  onConfirmTagDeletion?: (tag: Tag) => Promise<boolean>;
+  /**
    * Called after a tag is edited through the portal, with the tag as it was
    * and as it is now. Lets callers whose items are not in `settings.feeds`
    * (e.g. the starred-import preview) apply the same rename/recolor.

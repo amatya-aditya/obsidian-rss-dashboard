@@ -2273,6 +2273,16 @@ describe("onunload()", () => {
     // When: onunload is called
     expect(() => plugin.onunload()).not.toThrow();
   });
+
+  it("flushes queued podcast audio deletions on unload", () => {
+    const flushPodcastDeletions = vi
+      .spyOn(plugin.podcastDownloadService, "flushPendingDeletions")
+      .mockResolvedValue(undefined);
+
+    plugin.onunload();
+
+    expect(flushPodcastDeletions).toHaveBeenCalledTimes(1);
+  });
 });
 
 // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

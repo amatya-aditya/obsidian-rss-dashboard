@@ -18,6 +18,7 @@ const editorChoices = vi.hoisted(() => ({
   makeGlobalDefault: false,
   assignToFeed: false,
   saveVersion: undefined as "rss" | "fetched" | undefined,
+  includeArticleReferencesAndCredits: false,
 }));
 
 // The template editor and the assignment prompts resolve at once, so the
@@ -36,6 +37,8 @@ vi.mock(
           filenamePattern: "",
           makeGlobalDefault: editorChoices.makeGlobalDefault,
           saveVersion: editorChoices.saveVersion,
+          includeArticleReferencesAndCredits:
+            editorChoices.includeArticleReferencesAndCredits,
         });
       }
     },
@@ -183,6 +186,7 @@ afterEach(() => {
   editorChoices.makeGlobalDefault = false;
   editorChoices.assignToFeed = false;
   editorChoices.saveVersion = undefined;
+  editorChoices.includeArticleReferencesAndCredits = false;
   activeDocument.body.replaceChildren();
   vi.restoreAllMocks();
 });
@@ -358,6 +362,19 @@ describe("CustomSaveModal commits a new template only after the article saves", 
       added[0]?.id,
     );
     expect(harness.feed.customTemplate).toBe(added[0]?.id);
+  });
+
+  it("applies article references and credits to this save and keeps the option on the template", async () => {
+    editorChoices.includeArticleReferencesAndCredits = true;
+    const harness = await saveWithNewTemplate({ path: "Saved/Fixture.md" });
+    await vi.waitFor(() => expect(harness.saveSettings).toHaveBeenCalledOnce());
+
+    expect(harness.saveArticle.mock.calls[0]?.[4]).toMatchObject({
+      includeArticleReferencesAndCredits: true,
+    });
+    expect(harness.settings.articleSaving.savedTemplates[0]).toMatchObject({
+      includeArticleReferencesAndCredits: true,
+    });
   });
 
   it("changes no setting when the save fails", async () => {

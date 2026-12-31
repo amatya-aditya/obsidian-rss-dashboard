@@ -26,6 +26,9 @@ describe("ReaderLightbox", () => {
       ".rss-reader-lightbox-backdrop",
     );
     expect(backdrop).not.toBeNull();
+    expect(
+      backdrop?.classList.contains("rss-reader-lightbox-has-external-link"),
+    ).toBe(true);
 
     // Toolbar buttons
     const closeBtn = backdrop?.querySelector(".rss-reader-lightbox-btn-close");
@@ -66,6 +69,12 @@ describe("ReaderLightbox", () => {
     });
 
     lightbox.open();
+
+    expect(
+      document.body
+        .querySelector(".rss-reader-lightbox-backdrop")
+        ?.classList.contains("rss-reader-lightbox-has-external-link"),
+    ).toBe(false);
 
     const fullImg = document.body.querySelector<HTMLImageElement>(
       ".rss-reader-lightbox-full-img",

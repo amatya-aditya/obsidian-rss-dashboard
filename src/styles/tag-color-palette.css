@@ -243,30 +243,44 @@
     7rem 32px 32px minmax(0, 1fr) minmax(7rem, 9.5rem)
     minmax(9rem, 14rem);
   align-items: center;
-  column-gap: 8px;
+  gap: 0 8px;
 }
 
-.rss-dashboard-tag-color-setting .setting-item-control,
-.rss-dashboard-tag-color-setting .rss-dashboard-tag-color-palette-control {
-  display: contents;
+.rss-dashboard-tag-color-setting > .setting-item-control {
+  display: grid;
+  grid-column: 2 / -1;
+  grid-template-columns:
+    32px 32px minmax(0, 1fr) minmax(7rem, 9.5rem)
+    minmax(9rem, 14rem);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
 .rss-dashboard-tag-color-setting input[type="color"] {
-  grid-column: 2;
+  grid-column: 1;
 }
 
 .rss-dashboard-tag-color-setting .rss-dashboard-tag-color-randomize {
-  grid-column: 3;
+  grid-column: 2;
+}
+
+.rss-dashboard-tag-color-setting .rss-dashboard-tag-color-palette-control {
+  display: grid;
+  grid-column: 4 / -1;
+  grid-template-columns: minmax(7rem, 9.5rem) minmax(9rem, 14rem);
+  gap: 8px;
+  min-width: 0;
 }
 
 .rss-dashboard-tag-color-setting
   .rss-dashboard-tag-color-palette-control-palette-field {
-  grid-column: 5;
+  grid-column: 1;
 }
 
 .rss-dashboard-tag-color-setting
   .rss-dashboard-tag-color-palette-control-color-field {
-  grid-column: 6;
+  grid-column: 2;
 }
 
 /* The dice beside a color picker: a quiet icon button, scoped per the native
@@ -367,6 +381,7 @@ body .rss-dashboard-tag-color-picker:focus-visible,
     .rss-dashboard-tag-color-setting
     .setting-item-control {
     display: flex;
+    grid-column: auto;
     flex-wrap: wrap;
     width: 100%;
     max-width: 100%;
@@ -378,6 +393,7 @@ body .rss-dashboard-tag-color-picker:focus-visible,
     .rss-dashboard-tag-color-setting
     .rss-dashboard-tag-color-palette-control {
     display: grid;
+    grid-column: auto;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
     flex: 1 1 18rem;
     min-width: 0;

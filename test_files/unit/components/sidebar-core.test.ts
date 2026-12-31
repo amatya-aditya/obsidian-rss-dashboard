@@ -431,35 +431,58 @@ describe("Sidebar Core", () => {
           subfolders: [],
         } as unknown as Folder,
       ];
+      settings.feeds[0].customTags = ["Research"];
+      settings.media.defaultVideoTags = ["Research", "Unrelated"];
+      settings.dashboardMultiFilters.tagFilters = ["Research", "Unrelated"];
 
       row.dispatchEvent(
         new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
       );
       ObsidianStubs.Menu.lastItems[1]?.trigger();
-      document
-        .querySelector<HTMLButtonElement>(
-          ".rss-sidebar-confirm-modal .rss-folder-name-modal-cancel",
-        )
-        ?.click();
+      const findTagDeleteDialog = (): HTMLElement | undefined =>
+        Array.from(
+          document.querySelectorAll<HTMLElement>(".modal-container"),
+        ).find((dialog) => dialog.textContent?.includes("Delete tag?"));
+      const cancel = Array.from(
+        findTagDeleteDialog()?.querySelectorAll<HTMLButtonElement>("button") ??
+          [],
+      ).find((button) => button.textContent?.trim() === "Cancel");
+      expect(findTagDeleteDialog()?.textContent).toContain(
+        "folder and feed auto-tag rules",
+      );
+      cancel?.click();
 
       expect(settings.availableTags).toHaveLength(1);
       expect(settings.feeds[0]?.items[0]?.tags).toHaveLength(1);
       expect(settings.folders[0]?.autoTags).toHaveLength(1);
+      expect(settings.feeds[0]?.customTags).toEqual(["Research"]);
+      expect(settings.media.defaultVideoTags).toEqual([
+        "Research",
+        "Unrelated",
+      ]);
+      expect(settings.dashboardMultiFilters.tagFilters).toEqual([
+        "Research",
+        "Unrelated",
+      ]);
       expect(callbacks.onTagToggle).not.toHaveBeenCalled();
 
       row.dispatchEvent(
         new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
       );
       ObsidianStubs.Menu.lastItems[1]?.trigger();
-      document
-        .querySelector<HTMLButtonElement>(
-          ".rss-sidebar-confirm-modal .rss-folder-name-modal-ok",
-        )
-        ?.click();
+      const deleteButton = Array.from(
+        findTagDeleteDialog()?.querySelectorAll<HTMLButtonElement>("button") ??
+          [],
+      ).find((button) => button.textContent?.trim() === "Delete");
+      deleteButton?.click();
+      await vi.waitFor(() => expect(settings.availableTags).toEqual([]));
 
       expect(settings.availableTags).toEqual([]);
       expect(settings.feeds[0]?.items[0]?.tags).toEqual([]);
       expect(settings.folders[0]?.autoTags).toEqual([]);
+      expect(settings.feeds[0]?.customTags).toEqual([]);
+      expect(settings.media.defaultVideoTags).toEqual(["Unrelated"]);
+      expect(settings.dashboardMultiFilters.tagFilters).toEqual(["Unrelated"]);
       expect(callbacks.onTagToggle).toHaveBeenCalledWith("Research");
       expect(plugin.saveSettings).toHaveBeenCalledOnce();
       await vi.waitFor(() => {

@@ -1,8 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { VideoPlayer } from "../../../src/views/video-player";
 import { resolveReaderMediaRoute } from "../../../src/utils/reader-article-render";
 import { shouldRenderVideoSourceBanner } from "../../../src/utils/reader-article-fetch";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
+import {
+  Platform,
+  __resetObsidianVersion,
+  __setObsidianVersion,
+} from "../../stubs/obsidian";
 import type { FeedItem } from "../../../src/types/types";
 
 const VOD_ID = "2904335457";
@@ -288,5 +293,151 @@ describe("reader routing for a Twitch live channel", () => {
 
     expect(resolveReaderMediaRoute(item)).toBe("article");
     expect(shouldRenderVideoSourceBanner(item)).toBe(true);
+  });
+});
+
+describe("VideoPlayer with Twitch on Obsidian desktop 1.16", () => {
+  beforeEach(() => {
+    installObsidianDomPolyfills();
+    getObsidianBody().empty();
+    vi.restoreAllMocks();
+    __setObsidianVersion("1.16.2");
+  });
+
+  afterEach(() => {
+    __resetObsidianVersion();
+    Platform.isDesktopApp = true;
+    getObsidianBody().empty();
+  });
+
+  function loadFailure(errorCode: number, isMainFrame: boolean): Event {
+    return Object.assign(new Event("did-fail-load"), {
+      errorCode,
+      isMainFrame,
+    });
+  }
+
+  it.each([
+    ["a VOD", vodItem(), `video=v${VOD_ID}`],
+    ["a live channel", liveItem(), "channel=riotgames"],
+  ])("plays %s in a webview, which Twitch cannot block", (_, item, query) => {
+    const container = getObsidianBody().createDiv();
+    new VideoPlayer(container).loadVideo(item);
+
+    const webview = container.querySelector("webview");
+    expect(webview?.getAttribute("src")).toContain(
+      `https://player.twitch.tv/?${query}&`,
+    );
+    expect(webview?.getAttribute("partition")).toBe(
+      "persist:rss-dashboard-twitch",
+    );
+    expect(container.querySelector("iframe")).toBeNull();
+  });
+
+  it("keeps the iframe on desktop versions that do not enforce framing", () => {
+    __setObsidianVersion("1.15.1");
+    const container = getObsidianBody().createDiv();
+    new VideoPlayer(container).loadVideo(liveItem());
+
+    expect(container.querySelector("webview")).toBeNull();
+    expect(container.querySelector("iframe")).not.toBeNull();
+  });
+
+  it("keeps the iframe on mobile, which has no webview", () => {
+    Platform.isDesktopApp = false;
+    const container = getObsidianBody().createDiv();
+    new VideoPlayer(container).loadVideo(liveItem());
+
+    expect(container.querySelector("webview")).toBeNull();
+    expect(container.querySelector("iframe")).not.toBeNull();
+  });
+
+  it("keeps YouTube in an iframe", () => {
+    const container = getObsidianBody().createDiv();
+    new VideoPlayer(container).loadVideo(liveItem({ videoId: "abcdefghijk" }));
+
+    expect(container.querySelector("webview")).toBeNull();
+    expect(container.querySelector("iframe")).not.toBeNull();
+  });
+
+  it("rebuilds the player when a move to another window destroys it", () => {
+    const container = getObsidianBody().createDiv();
+    new VideoPlayer(container).loadVideo(liveItem());
+    const first = container.querySelector("webview");
+
+    first?.dispatchEvent(new Event("destroyed"));
+
+    const players = container.querySelectorAll("webview");
+    expect(players).toHaveLength(1);
+    expect(players[0]).not.toBe(first);
+    expect(players[0].getAttribute("src")).toBe(first?.getAttribute("src"));
+  });
+
+  it("does not bring the player back after the Reader closes it", () => {
+    const container = getObsidianBody().createDiv();
+    const player = new VideoPlayer(container);
+    player.loadVideo(liveItem());
+    const webview = container.querySelector("webview");
+
+    player.destroy();
+    webview?.dispatchEvent(new Event("destroyed"));
+
+    expect(container.querySelector("webview")).toBeNull();
+  });
+
+  it("says so when Twitch cannot load, beside the watch link", () => {
+    const container = getObsidianBody().createDiv();
+    new VideoPlayer(container).loadVideo(liveItem());
+
+    container.querySelector("webview")?.dispatchEvent(loadFailure(-105, true));
+
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(
+      "Twitch player could not load",
+    );
+    expect(container.querySelector(".rss-video-watch--twitch")).not.toBeNull();
+  });
+
+  it.each([
+    ["a VOD", vodItem(), VOD_LINK],
+    ["a live channel", liveItem(), LIVE_LINK],
+  ])("links the load error for %s to Twitch in focus mode", (_, item, link) => {
+    const container = getObsidianBody().createDiv();
+    const player = new VideoPlayer(container);
+    player.setFocusMode(true);
+    player.loadVideo(item);
+    expect(container.querySelector(`a[href="${link}"]`)).toBeNull();
+
+    container.querySelector("webview")?.dispatchEvent(loadFailure(-105, true));
+
+    expect(
+      container.querySelector(`[role="status"] a[href="${link}"]`)?.textContent,
+    ).toBe("Watch on Twitch");
+  });
+
+  it("takes the load error back when the player is rebuilt", () => {
+    const container = getObsidianBody().createDiv();
+    new VideoPlayer(container).loadVideo(liveItem());
+    const webview = container.querySelector("webview");
+    webview?.dispatchEvent(loadFailure(-105, true));
+    expect(container.querySelector('[role="status"]')).not.toBeNull();
+
+    webview?.dispatchEvent(new Event("destroyed"));
+
+    expect(container.querySelector('[role="status"]')).toBeNull();
+    expect(container.querySelector("webview")).not.toBeNull();
+  });
+
+  it.each([
+    ["a navigation that replaced another", -3, true],
+    ["a frame inside the player", -105, false],
+  ])("ignores a failure from %s", (_, errorCode, isMainFrame) => {
+    const container = getObsidianBody().createDiv();
+    new VideoPlayer(container).loadVideo(liveItem());
+
+    container
+      .querySelector("webview")
+      ?.dispatchEvent(loadFailure(errorCode, isMainFrame));
+
+    expect(container.querySelector(".rss-video-load-error")).toBeNull();
   });
 });

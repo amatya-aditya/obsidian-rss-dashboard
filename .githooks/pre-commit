@@ -5,14 +5,20 @@ if [ "$SKIP_GIT_HOOKS" = "1" ]; then
   exit 0
 fi
 
-echo "[pre-commit] Formatting staged files..."
-npx --no-install lint-staged
+echo "[pre-commit] Checking worktree dependencies..."
+node scripts/check-nested-node-modules.mjs
 if [ $? -ne 0 ]; then
   exit 1
 fi
 
-echo "[pre-commit] Running compliance checks..."
-npm run --silent check:compliance
+echo "[pre-commit] Formatting staged files..."
+npx --no-install git-format-staged -f 'prettier --ignore-unknown --stdin-filepath "{}"' '*'
+if [ $? -ne 0 ]; then
+  exit 1
+fi
+
+echo "[pre-commit] Running local compliance checks (network-dependent npm audit is omitted)..."
+npm run --silent check:compliance:local
 if [ $? -ne 0 ]; then
   exit 1
 fi

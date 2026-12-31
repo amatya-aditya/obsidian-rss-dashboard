@@ -13,15 +13,20 @@ import {
 import {
   migrateDisplaySettings,
   migrateDefaultFilterToDashboardMultiFilters,
-  migrateKeywordRulesSettings,
   migrateMediaVideoTagSettings,
   migrateMediaDefaultTagArrays,
   removeObsoleteSettingsKeys,
 } from "./settings-migration";
+import { migrateKeywordRulesSettings } from "./keyword-rules-migration";
 import { migrateSaveVersionSetting } from "./save-version";
 import { normalizeTagChipRadius, repairTagChipRadius } from "./tag-chip-radius";
+import { clampPodcastRetentionDays } from "./podcast-retention-days";
 import { canonicalizeItemIdentityUrl } from "./url-utils";
 import { normalizeRefreshIntervalMinutes } from "./validation";
+import {
+  DEFAULT_FEED_REFRESH_TIMEOUT_SECONDS,
+  normalizeFeedRefreshTimeoutSeconds,
+} from "./refresh-timeout";
 import {
   getEffectiveDateMs,
   compareGuidOrdinal,
@@ -81,6 +86,12 @@ function normalizeScalarFields(settings: RssDashboardSettings): void {
     ? normalizeRefreshIntervalMinutes(normalizedRefreshInterval)
     : DEFAULT_SETTINGS.refreshInterval;
 
+  const normalizedFeedRefreshTimeout = normalizeFeedRefreshTimeoutSeconds(
+    settings.feedRefreshTimeoutSeconds,
+  );
+  settings.feedRefreshTimeoutSeconds =
+    normalizedFeedRefreshTimeout ?? DEFAULT_FEED_REFRESH_TIMEOUT_SECONDS;
+
   if (
     !Number.isFinite(settings.lastGlobalRefreshCompletedAt) ||
     settings.lastGlobalRefreshCompletedAt < 0
@@ -120,7 +131,8 @@ function normalizeScalarFields(settings: RssDashboardSettings): void {
  * Default `readerViewLocation`, migrate the removed `external-browser` choice
  * to `main`, and preserve the saved-article location's inherit-vs-override
  * split: an absent `savedArticleOpenLocation` inherits the reader location,
- * while an explicit value is kept as-is (still converting external-browser).
+ * except `main-tab` maps to the saved-article main split; an explicit value is
+ * kept as-is (still converting external-browser).
  * @param {RssDashboardSettings} settings Settings being normalized
  * @param {DeepPartial<RssDashboardSettings> | null} [rawData] Raw persisted data
  */
@@ -142,8 +154,11 @@ function normalizeReaderLocations(
   const savedArticleLocationProvided =
     rawData?.savedArticleOpenLocation !== undefined;
   if (!savedArticleLocationProvided) {
-    // Inherit from readerViewLocation, but also convert external-browser to main
-    settings.savedArticleOpenLocation = settings.readerViewLocation;
+    // Saved articles retain the split Main location when Reader tabs are chosen.
+    settings.savedArticleOpenLocation =
+      settings.readerViewLocation === "main-tab"
+        ? "main"
+        : settings.readerViewLocation;
   }
 
   // Migrate: convert external-browser to main for saved articles (external browser no longer supported)
@@ -184,6 +199,10 @@ function normalizeSettingGroups(settings: RssDashboardSettings): void {
     DEFAULT_SETTINGS.media,
     withLegacyYouTubeFocusMode(settings.media),
   );
+  if (typeof settings.media.podcastAudioFolder !== "string") {
+    settings.media.podcastAudioFolder =
+      DEFAULT_SETTINGS.media.podcastAudioFolder;
+  }
   if (typeof settings.media.showPodcastChapterMarkers !== "boolean") {
     settings.media.showPodcastChapterMarkers =
       DEFAULT_SETTINGS.media.showPodcastChapterMarkers;
@@ -192,6 +211,13 @@ function normalizeSettingGroups(settings: RssDashboardSettings): void {
     settings.media.showPodcastSleepTimerBand =
       DEFAULT_SETTINGS.media.showPodcastSleepTimerBand;
   }
+  if (typeof settings.media.podcastDownloadAutoDelete !== "boolean") {
+    settings.media.podcastDownloadAutoDelete =
+      DEFAULT_SETTINGS.media.podcastDownloadAutoDelete;
+  }
+  settings.media.podcastDownloadRetentionDays = clampPodcastRetentionDays(
+    settings.media.podcastDownloadRetentionDays,
+  );
   settings.availableTags = Array.isArray(settings.availableTags)
     ? settings.availableTags
     : [...DEFAULT_SETTINGS.availableTags];
@@ -258,6 +284,17 @@ function normalizeFeedEntries(settings: RssDashboardSettings): void {
       DEFAULT_FEED_KEYWORD_RULES,
       feed.keywordRules ?? {},
     );
+
+    if (feed.refreshTimeoutSeconds !== undefined) {
+      const normalizedTimeout = normalizeFeedRefreshTimeoutSeconds(
+        feed.refreshTimeoutSeconds,
+      );
+      if (normalizedTimeout === undefined) {
+        delete feed.refreshTimeoutSeconds;
+      } else {
+        feed.refreshTimeoutSeconds = normalizedTimeout;
+      }
+    }
 
     if (typeof feed.autoDeleteDuration !== "number") {
       feed.autoDeleteDuration = settings.defaultAutoDeleteDuration;

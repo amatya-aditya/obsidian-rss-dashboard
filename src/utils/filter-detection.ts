@@ -23,6 +23,7 @@ export interface FilterContext {
   retentionLabel?: string;
   actionTarget?: "view-filter" | "per-feed-settings";
   actionLabel?: string;
+  searchQuery?: string;
 }
 
 interface BuildArticleEmptyStateContextOptions {

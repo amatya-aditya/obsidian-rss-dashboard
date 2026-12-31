@@ -1,7 +1,8 @@
 import { Buffer } from "node:buffer";
-import { readFileSync } from "node:fs";
-import { request, type Server } from "node:http";
-import { join } from "node:path";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { request, type IncomingHttpHeaders, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { Readability } from "@mozilla/readability";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -26,17 +27,24 @@ import {
   OG_IMAGE_NO_FEED_IMAGE_LINK,
   OG_IMAGE_NO_FEED_IMAGE_PAGE,
   OG_IMAGE_URL,
+  PODCAST_AUDIO_PATH,
+  podcastAudioByteLength,
+  podcastAudioUrl,
   TEMPLATE_DIR,
   URL_PATTERN_PIXEL_FILE,
 } from "../../scripts/generate-fixture-vault.mjs";
 import {
+  createRequestLog,
+  DEFAULT_LOG_PATH,
   describeRequestIdentity,
   HEAVY_ARTICLE_PATH,
   heavyArticleHtml,
   heavyArticleSizeKb,
   isFixtureFeedPath,
   isHeavyArticlePath,
+  parseServerArgs,
   resolveFixtureFile,
+  SERVER_USAGE,
   startFixtureServer,
 } from "../../scripts/fixture-server.mjs";
 import {
@@ -138,14 +146,23 @@ function getBytes(
   });
 }
 
-async function listeningPort(): Promise<number> {
-  const server = await startFixtureServer({ port: 0 });
-  servers.push(server);
+function portOf(server: Server): number {
   const address = server.address();
   if (!address || typeof address !== "object") {
     throw new Error("Fixture server did not report a listening address.");
   }
   return address.port;
+}
+
+async function listeningPort(
+  options: {
+    audioBytesPerSecond?: number;
+    log?: (line: string) => void;
+  } = {},
+): Promise<number> {
+  const server = await startFixtureServer({ port: 0, ...options });
+  servers.push(server);
+  return portOf(server);
 }
 
 describe("Empty-description fixture scenario (#975)", () => {
@@ -543,5 +560,236 @@ describe("Heavy article page for the cover-fetch freeze (#1702)", () => {
     expect(page.status).toBe(200);
     expect(page.contentType).toContain("text/html");
     expect(page.body.byteLength).toBeGreaterThanOrEqual(50 * 1024);
+  });
+});
+
+// The podcast download scenario (#1929): the seeded podcast's audio comes from
+// the fixture server instead of a public host, so a transfer can stay in flight
+// while the episode plays and land mid-episode in the fixture vault.
+describe("Podcast audio fixture scenario (#1929)", () => {
+  const audioPath = `${PODCAST_AUDIO_PATH}?episode=5`;
+
+  function getAudio(
+    port: number,
+    path: string,
+    headers: Record<string, string> = {},
+  ): Promise<{
+    status: number;
+    headers: IncomingHttpHeaders;
+    body: Buffer;
+    chunks: number;
+  }> {
+    return new Promise((resolve, reject) => {
+      const req = request({ host: "127.0.0.1", port, path, headers }, (res) => {
+        const received: Buffer[] = [];
+        res.on("data", (chunk: Buffer) => received.push(chunk));
+        res.on("end", () =>
+          resolve({
+            status: res.statusCode ?? 0,
+            headers: res.headers,
+            body: Buffer.concat(received),
+            chunks: received.length,
+          }),
+        );
+      });
+      req.on("error", reject);
+      req.end();
+    });
+  }
+
+  async function audioPort(audioBytesPerSecond?: number): Promise<number> {
+    return listeningPort(
+      audioBytesPerSecond === undefined ? {} : { audioBytesPerSecond },
+    );
+  }
+
+  function seededPodcastItems(): FeedItem[] {
+    const shard = JSON.parse(
+      readFileSync(
+        join(TEMPLATE_DIR, "rss-dashboard-data", "feeds", "fx-podcast.json"),
+        "utf8",
+      ),
+    ) as { items: FeedItem[] };
+    return shard.items;
+  }
+
+  it("points the seeded episodes at the fixture server's tone", () => {
+    const items = seededPodcastItems();
+    const audioUrl = items[0]?.audioUrl;
+
+    expect(audioUrl).toBe(podcastAudioUrl(5));
+    expect(items[0]?.enclosure).toMatchObject({
+      url: audioUrl,
+      type: "audio/wav",
+      length: String(podcastAudioByteLength()),
+    });
+    // Every seeded episode streams the same tone, newest first.
+    expect(items.map((item) => item.audioUrl)).toEqual(
+      [5, 4, 3, 2, 1].map((episode) => podcastAudioUrl(episode)),
+    );
+  });
+
+  it("serves the tone as audio a media element can open", async () => {
+    const port = await audioPort(0);
+
+    const response = await getAudio(port, audioPath);
+
+    expect(response.status).toBe(200);
+    expect(response.headers["content-type"]).toBe("audio/wav");
+    expect(response.headers["accept-ranges"]).toBe("bytes");
+    expect(response.body.byteLength).toBe(podcastAudioByteLength());
+    expect(response.body.subarray(0, 4).toString("ascii")).toBe("RIFF");
+  });
+
+  it("answers a byte range so the episode can be scrubbed", async () => {
+    const port = await audioPort(0);
+
+    const response = await getAudio(port, audioPath, {
+      range: "bytes=100-199",
+    });
+
+    expect(response.status).toBe(206);
+    expect(response.headers["content-range"]).toBe(
+      `bytes 100-199/${podcastAudioByteLength()}`,
+    );
+    expect(response.body.byteLength).toBe(100);
+  });
+
+  it("refuses a range that starts past the end", async () => {
+    const port = await audioPort(0);
+
+    const response = await getAudio(port, audioPath, {
+      range: `bytes=${podcastAudioByteLength()}-`,
+    });
+
+    expect(response.status).toBe(416);
+  });
+
+  it("trickles the transfer so it can still be running after playback starts", async () => {
+    // 100 KiB/s over 50 KiB is about half a second in several writes.
+    const port = await audioPort(100 * 1024);
+
+    const response = await getAudio(port, audioPath, {
+      range: "bytes=0-51199",
+    });
+
+    expect(response.status).toBe(206);
+    expect(response.body.byteLength).toBe(51200);
+    expect(response.chunks).toBeGreaterThan(1);
+  });
+});
+
+// The fixture server keeps its own log (#1942). A manual test drive used to
+// leave nothing behind once the process stopped: its stdout had to be
+// transcribed by hand, which is not evidence anyone can check. `main()` now
+// appends every printed line to a log file, and these tests pin the flags that
+// choose it and the tee that writes it.
+describe("Fixture server request log (#1942)", () => {
+  it("defaults to the repository-root log and parses the log flags", () => {
+    // The default path sits next to the package manifest, so the log a drive
+    // leaves is the one beside the build it ran.
+    expect(isAbsolute(DEFAULT_LOG_PATH)).toBe(true);
+    expect(basename(DEFAULT_LOG_PATH)).toBe("fixture-server.log");
+    expect(
+      readFileSync(join(dirname(DEFAULT_LOG_PATH), "package.json"), "utf8"),
+    ).toContain('"name": "rss-dashboard"');
+
+    expect(parseServerArgs([])).toStrictEqual({
+      port: undefined,
+      host: undefined,
+      logPath: DEFAULT_LOG_PATH,
+    });
+    expect(parseServerArgs(["--log", "fixture-server.log"]).logPath).toBe(
+      DEFAULT_LOG_PATH,
+    );
+    expect(parseServerArgs(["--log", "drive/run 1.log"]).logPath).toBe(
+      resolve("drive/run 1.log"),
+    );
+    expect(parseServerArgs(["--no-log"]).logPath).toBeNull();
+    // The last flag wins, so either order is a deliberate choice.
+    expect(
+      parseServerArgs(["--log", "drive.log", "--no-log"]).logPath,
+    ).toBeNull();
+    expect(parseServerArgs(["--no-log", "--log", "drive.log"]).logPath).toBe(
+      resolve("drive.log"),
+    );
+  });
+
+  it("reads the address flags the server already takes", () => {
+    expect(
+      parseServerArgs(["--port", "0", "--host", "127.0.0.1"]),
+    ).toMatchObject({ port: 0, host: "127.0.0.1" });
+    expect(() => parseServerArgs(["--port", "eighty"])).toThrow("--port");
+    expect(() => parseServerArgs(["--log"])).toThrow(SERVER_USAGE);
+    expect(() => parseServerArgs(["--nonsense"])).toThrow(SERVER_USAGE);
+  });
+
+  it("prints every line and appends it to the log file", () => {
+    const folder = mkdtempSync(join(tmpdir(), "fixture-server-log-"));
+    const logPath = join(folder, "fixture-server.log");
+    const printed: string[] = [];
+
+    try {
+      // --no-log: the line still reaches the terminal, nothing is written.
+      createRequestLog(null, (line: string) => printed.push(line))(
+        "GET /no-log.html -> 200",
+      );
+      expect(printed).toEqual(["GET /no-log.html -> 200"]);
+      expect(readdirSync(folder)).toEqual([]);
+
+      const log = createRequestLog(logPath, (line: string) =>
+        printed.push(line),
+      );
+      log(`GET /${EMPTY_DESCRIPTION_PAGE} -> 200 (${EMPTY_DESCRIPTION_PAGE})`);
+      log("  user-agent: obsidian/1.14.4");
+
+      expect(printed).toEqual([
+        "GET /no-log.html -> 200",
+        `GET /${EMPTY_DESCRIPTION_PAGE} -> 200 (${EMPTY_DESCRIPTION_PAGE})`,
+        "  user-agent: obsidian/1.14.4",
+      ]);
+      expect(readFileSync(logPath, "utf8")).toBe(
+        `GET /${EMPTY_DESCRIPTION_PAGE} -> 200 (${EMPTY_DESCRIPTION_PAGE})\n` +
+          "  user-agent: obsidian/1.14.4\n",
+      );
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("writes the line for a served page to the injected sink", async () => {
+    const lines: string[] = [];
+    const port = await listeningPort({
+      log: (line: string) => lines.push(line),
+    });
+
+    const page = await get(port, `/${EMPTY_DESCRIPTION_PAGE}`);
+
+    expect(page.status).toBe(200);
+    const output = lines.join("\n");
+    // The request line names the path and the status, and the identity block
+    // follows it: with an injected sink nothing may fall back to console.log
+    // and drop out of the log.
+    expect(output).toContain(
+      `GET /${EMPTY_DESCRIPTION_PAGE} -> 200 (${EMPTY_DESCRIPTION_PAGE})`,
+    );
+    expect(output).toContain("sec-ch-ua-platform: ");
+  });
+
+  it("writes the podcast audio line, with its Range header, to the sink", async () => {
+    const lines: string[] = [];
+    const port = await listeningPort({
+      audioBytesPerSecond: 0,
+      log: (line: string) => lines.push(line),
+    });
+
+    const response = await get(port, PODCAST_AUDIO_PATH, {
+      range: "bytes=0-99",
+    });
+
+    expect(response.status).toBe(206);
+    const output = lines.join("\n");
+    expect(output).toContain(`GET ${PODCAST_AUDIO_PATH} -> 206`);
+    expect(output).toContain("range=bytes=0-99");
   });
 });

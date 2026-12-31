@@ -8,6 +8,7 @@
 //   node scripts/obsidian-cdp.mjs eval ./probe.js
 //   echo '1 + 1' | node scripts/obsidian-cdp.mjs eval -
 //   node scripts/obsidian-cdp.mjs shot ./dashboard.png
+//   node scripts/obsidian-cdp.mjs shot ./episode.png --focus ".episode-row"
 //   node scripts/obsidian-cdp.mjs repl ./steps.txt
 //   node scripts/obsidian-cdp.mjs open-settings rss-dashboard
 //   node scripts/obsidian-cdp.mjs --settings shot ./settings.png
@@ -47,6 +48,9 @@ const DEFAULT_SETTINGS_WAIT_MS = 10_000;
 const SETTINGS_URL = "about:blank";
 /** `Settings - <vault name> - Obsidian <version>`; a vault name may hold " - ". */
 const SETTINGS_TITLE = /^Settings - (.+) - Obsidian (\S+)$/;
+/** How long enable-plugin waits for the plugin to appear after enabling it. */
+const DEFAULT_PLUGIN_WAIT_MS = 30_000;
+
 /** Chromium writes this into --user-data-dir, naming the bound debug port. */
 const DEVTOOLS_ACTIVE_PORT_FILE = "DevToolsActivePort";
 
@@ -58,6 +62,10 @@ const COMMANDS = [
   "batch",
   "open-settings",
   "prepare-vault",
+  "enable-plugin",
+  "version",
+  "plugin-build",
+  "viewport",
   "help",
 ];
 const STEP_NAMES = [
@@ -70,6 +78,7 @@ const STEP_NAMES = [
   "click",
   "ax",
   "axquery",
+  "viewport",
 ];
 
 /** CDP `Input.dispatchKeyEvent` modifier bits. */
@@ -115,6 +124,27 @@ const PUNCTUATION_KEYS = {
 };
 const STEP_LINE = new RegExp(`^@(?:${STEP_NAMES.join("|")})(?:[ \\t]|$)`);
 
+/**
+ * The `max-width` breakpoints the plugin's stylesheet actually uses. A test
+ * canvas is picked to sit *between* two of them, never on one: 1023px is one
+ * pixel inside the `<=1024` group, which is how #732's "desktop" run landed in a
+ * compact layout and still recorded it as desktop.
+ */
+export const LAYOUT_BREAKPOINTS = [
+  319, 380, 400, 520, 599, 600, 768, 900, 920, 1024, 1100, 1200, 1400, 1600,
+];
+
+/** Named canvases a drive can ask for. */
+export const CANVASES = {
+  desktop: { width: 1440, height: 900, minWidth: 1400, maxWidth: 1599 },
+  phone: {
+    width: 390,
+    height: 844,
+    mobile: true,
+    deviceScaleFactor: 2,
+  },
+};
+
 const USAGE = `Drive a running Obsidian instance over the Chrome DevTools Protocol.
 
 Usage: node scripts/obsidian-cdp.mjs [options] <command> [argument]
@@ -122,7 +152,10 @@ Usage: node scripts/obsidian-cdp.mjs [options] <command> [argument]
 Commands:
   targets            List debuggable page targets on the probed ports.
   eval <file|->      Evaluate JavaScript in the target and print the result.
-  shot <out.png>     Capture a PNG screenshot of the target.
+  shot <out.png> [--focus <selector>]
+                     Capture a PNG screenshot of the target. --focus names the
+                     element the capture must show: it is revealed first (see
+                     the --focus option below).
   repl [file|->]     Run a batch of steps over one connection (alias: batch).
   open-settings <id> Open Settings on the tab with this id (for example
                      rss-dashboard) and wait for the Settings window. Needs
@@ -131,10 +164,34 @@ Commands:
                      the workspace side panes, leaving only the vault window.
                      Needs --profile and --expect-vault; --keep-settings and
                      --keep-left leave the named surface open.
+  enable-plugin      Turn community plugins on and enable rss-dashboard in the
+                     attached vault. A fresh profile starts in Restricted mode
+                     with them off, so this clicks a "Trust author" prompt when
+                     one is shown, loads the manifests, and waits for the plugin
+                     to appear. Leaves the Settings window open; run
+                     prepare-vault next to close it and collapse the panes.
+                     Needs --profile and --expect-vault.
+  version            Print the running Obsidian version, read from the renderer.
+                     Use --json for a machine-readable record. This is the
+                     version to quote in evidence; Obsidian.exe's ProductVersion
+                     is the installer's build and never the running one.
+  plugin-build       Print whether rss-dashboard is loaded and the text of its
+                     running onload function, so the loaded code can be matched
+                     to the vault's main.js. Read-only; use --json for a
+                     machine-readable record. Needs --profile and
+                     --expect-vault.
+  viewport <size>    Resize the vault window to a stated canvas and print the
+                     measured innerWidth x innerHeight @ devicePixelRatio.
+                     Sizes: desktop (1440x900), phone (390x844), WxH, or
+                     "report" to only print what the window is now. Needs
+                     --profile; window bounds are real, so the display must be
+                     able to host the size.
 
 Batch steps (one per line in a repl script):
   @eval <expr>       Evaluate an expression, or a multi-line body below it.
-  @shot <out.png>    Capture a screenshot.
+  @shot <out.png> [--focus <selector>]
+                     Capture a screenshot. --focus reveals the named element
+                     before the capture, as the shot command does.
   @wait <ms>         Pause.
   @target <text>     Switch to the page whose title contains <text>.
   @settings          Switch to the Settings window.
@@ -151,6 +208,12 @@ Batch steps (one per line in a repl script):
   @axquery <role> <selector>
                      Print the exposed accessibility nodes with <role> inside
                      the first element matching <selector>.
+  @viewport <size>   Emulate <size> in this connection: desktop (1440x900),
+                     phone (390x844), or WxH. Emulation lasts only while the
+                     connection is open, so it must stay in one repl script with
+                     the steps it applies to. "@viewport window <size>" resizes
+                     the real window instead, which the display must be able to
+                     host. Either form prints the measured viewport.
 
 Options:
   --port <n>         Debug port to use (default: probe ${DEFAULT_PORTS.join(", ")}).
@@ -172,6 +235,12 @@ Options:
                      for Obsidian Android's WebView.
   --wait <ms>        Poll for a ready vault target for up to <ms> before failing
                      (default: 0, fail fast).
+  --focus <selector>
+                     With shot, guarantee the capture shows this element: open
+                     any collapsed <details> ancestor, scroll it to the center
+                     of the viewport, and wait for layout before capturing. A
+                     selector that matches nothing fails the shot. In a repl
+                     script, put --focus on the @shot step instead.
   --json             Print machine-readable output where supported.
   -h, --help         Show this help.
 
@@ -252,6 +321,25 @@ function assertArity(command, args) {
   if (command === "prepare-vault" && args.length > 0) {
     throw new CdpError(`prepare-vault takes no argument, got "${args[0]}".`);
   }
+  if (command === "enable-plugin" && args.length > 0) {
+    throw new CdpError(`enable-plugin takes no argument, got "${args[0]}".`);
+  }
+  if (command === "version" && args.length > 0) {
+    throw new CdpError(`version takes no argument, got "${args[0]}".`);
+  }
+  if (command === "plugin-build" && args.length > 0) {
+    throw new CdpError(`plugin-build takes no argument, got "${args[0]}".`);
+  }
+  if (command === "viewport") {
+    if (args.length > 1) {
+      throw new CdpError(
+        `viewport takes at most one argument, got ${args.length}.`,
+      );
+    }
+    if (args.length === 1 && args[0] !== "report") {
+      parseCanvasSpec(args[0]);
+    }
+  }
 }
 
 function assertSettingsFlag(options) {
@@ -259,13 +347,25 @@ function assertSettingsFlag(options) {
   if (
     options.command === "targets" ||
     options.command === "open-settings" ||
-    options.command === "prepare-vault"
+    options.command === "prepare-vault" ||
+    options.command === "enable-plugin" ||
+    options.command === "plugin-build" ||
+    options.command === "viewport"
   ) {
     throw new CdpError(`--settings does not apply to ${options.command}.`);
   }
   if (options.target) {
     throw new CdpError(
       "--settings and --target both pick the window; pass only one.",
+    );
+  }
+}
+
+/** `--focus` names the element a shot must reveal, so only shot takes it. */
+function assertFocusFlag(options) {
+  if (options.focus !== undefined && options.command !== "shot") {
+    throw new CdpError(
+      "--focus applies to the shot command only; in a repl script put --focus on the @shot step.",
     );
   }
 }
@@ -297,6 +397,7 @@ export function parseArgs(argv, env = process.env) {
     profile: env[ENV_PROFILE] || undefined,
     urlPrefix: env[ENV_URL_PREFIX] || undefined,
     settings: false,
+    focus: undefined,
     keepSettings: false,
     keepLeft: false,
     waitMs: 0,
@@ -321,6 +422,9 @@ export function parseArgs(argv, env = process.env) {
       options.json = true;
     } else if (arg === "--settings") {
       options.settings = true;
+    } else if (arg === "--focus" || arg.startsWith("--focus=")) {
+      options.focus = nonEmptyValue(optionValue(argv, i, "--focus"), "--focus");
+      if (!arg.includes("=")) i += 1;
     } else if (arg === "--keep-settings") {
       options.keepSettings = true;
     } else if (arg === "--keep-left") {
@@ -387,6 +491,7 @@ export function parseArgs(argv, env = process.env) {
   options.command = command === "batch" ? "repl" : command;
   assertArity(options.command, args);
   assertSettingsFlag(options);
+  assertFocusFlag(options);
   assertKeepFlags(options);
   options.args = args;
   return options;
@@ -430,6 +535,16 @@ function describeTarget(target) {
 
 function describeTargets(pages) {
   return pages.map((target) => `  ${describeTarget(target)}`).join("\n");
+}
+
+function describeOwnershipRefusal(ownership, port, target) {
+  return (
+    `${ownership.message}\n` +
+    `CDP port probed: ${port}.\n` +
+    `Selected window title: ${target.title || "(untitled)"}.\n` +
+    "Inspect available windows with `node scripts/obsidian-cdp.mjs targets`. " +
+    "Pass --profile <dir> for the intended session's recorded port."
+  );
 }
 
 /**
@@ -619,11 +734,118 @@ export function summarizeAxQuery(nodes) {
 }
 
 /**
+ * Reads a shot's arguments: an output path and an optional `--focus <selector>`
+ * (also `--focus=<selector>`). The selector runs to the end of the line, so it
+ * may contain spaces. Exported for unit tests.
+ *
+ * @param {string} tokens
+ * @returns {{ path: string, focus?: string }}
+ */
+export function parseShotArgs(tokens) {
+  const text = String(tokens ?? "").trim();
+  if (text === "") {
+    throw new CdpError(
+      "shot needs an output path, for example shot dashboard.png.",
+    );
+  }
+  const marker = /(?:^|\s)--focus(?==|\s|$)/.exec(text);
+  if (!marker) {
+    return { path: text };
+  }
+  const path = text.slice(0, marker.index).trim();
+  if (path === "") {
+    throw new CdpError(
+      "shot needs an output path, for example shot dashboard.png.",
+    );
+  }
+  const focus = text
+    .slice(marker.index)
+    .replace(/^\s*--focus/, "")
+    .replace(/^\s*=?\s*/, "")
+    .trim();
+  if (focus === "") {
+    throw new CdpError("Option --focus needs a selector value.");
+  }
+  return { path, focus };
+}
+
+/**
+ * What a shot does before capturing when `--focus <selector>` names its
+ * subject: find the element, open a collapsed `<details>` ancestor (or the
+ * element itself when it is one), read layout so the reopened panel has relaid
+ * out, then scroll it to the centre of the viewport. It stays **synchronous**:
+ * a promise result arrives as `{}` through the harness's REPL-mode evaluate, so
+ * an `await` here would silently break the flag. Returns
+ * `{ matched: false, selector }` when nothing matches, which the CLI turns into
+ * a failure naming the selector. Exported for unit tests.
+ */
+export function focusTarget(element, selector) {
+  if (!element) {
+    return { matched: false, selector };
+  }
+
+  let opened = 0;
+  for (let node = element; node; node = node.parentElement ?? null) {
+    if (String(node.tagName ?? "").toUpperCase() === "DETAILS" && !node.open) {
+      node.open = true;
+      opened += 1;
+    }
+  }
+
+  // Reading layout forces the reflow a just-opened details needs, so the scroll
+  // below lands on the settled position. The script stays synchronous because a
+  // promise result arrives as `{}` through the harness's REPL-mode evaluate.
+  void element.getBoundingClientRect();
+  element.scrollIntoView({ block: "center", inline: "nearest" });
+  return { matched: true, selector, opened };
+}
+
+/**
+ * The page script `--focus` evaluates. The element work lives in
+ * `focusTarget`, which is stringified into the page and unit-tested directly,
+ * so the DOM behaviour is exercised in jsdom rather than through eval here. The
+ * script's value is JSON text: an object returned from a promise does not
+ * survive `replMode`, and a capture must not read that as "matched nothing".
+ */
+export function focusScript(selector) {
+  const selection = JSON.stringify(String(selector ?? ""));
+  return `JSON.stringify((${focusTarget.toString()})(document.querySelector(${selection}), ${selection}))`;
+}
+
+/**
+ * Turns the focus script's result into the error the CLI fails with: a shot
+ * whose `--focus` selector matched nothing must not silently capture some other
+ * part of the page. Exported for unit tests.
+ *
+ * @param {string} selector
+ * @param {unknown} value
+ * @returns {CdpError | undefined}
+ */
+export function focusResultError(selector, value) {
+  let result = value;
+  if (typeof value === "string") {
+    try {
+      result = JSON.parse(value);
+    } catch {
+      result = undefined;
+    }
+  }
+  if (result && result.matched === true) return undefined;
+  if (result && result.matched === false) {
+    return new CdpError(`shot: --focus selector matched nothing: ${selector}`);
+  }
+  return new CdpError(
+    `shot: --focus could not be applied to ${selector} (unexpected result).`,
+  );
+}
+
+/**
  * Reads a batch script into steps. Each step starts on a line beginning with
  * `@`: `@eval` (with an inline expression or a multi-line body up to the next
- * `@` line), `@shot <path>`, `@wait <ms>`, `@target <title>`, `@settings`,
- * `@vault`, `@key <key> [count]`, `@click [button] <selector>`,
- * `@ax <selector>`, or `@axquery <role> <selector>`.
+ * `@` line), `@shot <path> [--focus <selector>]`, `@wait <ms>`,
+ * `@target <title>`, `@settings`, `@vault`, `@key <key> [count]`,
+ * `@click [button] <selector>`, `@ax <selector>`,
+ * `@axquery <role> <selector>`, or `@viewport [window] <size>`.
  * Blank lines between steps are ignored. Exported for unit tests.
  */
 export function parseBatch(text) {
@@ -674,7 +896,17 @@ export function parseBatch(text) {
       if (inline.trim() === "") {
         throw new CdpError(`Line ${stepLine}: @shot needs an output path.`);
       }
-      steps.push({ kind: "shot", path: inline.trim() });
+      let shot;
+      try {
+        shot = parseShotArgs(inline);
+      } catch (error) {
+        throw new CdpError(`Line ${stepLine}: ${errorMessage(error)}`);
+      }
+      steps.push({
+        kind: "shot",
+        path: shot.path,
+        ...(shot.focus ? { focus: shot.focus } : {}),
+      });
     } else if (name === "wait") {
       const ms = Number(inline.trim());
       if (inline.trim() === "" || !Number.isFinite(ms) || ms < 0) {
@@ -753,6 +985,30 @@ export function parseBatch(text) {
         );
       }
       steps.push({ kind: "axquery", role: match[1], selector: match[2] });
+    } else if (name === "viewport") {
+      let token = inline.trim();
+      let mechanism = "emulate";
+      if (token === "window") {
+        throw new CdpError(
+          `Line ${stepLine}: @viewport window needs a size: desktop, phone, or WxH.`,
+        );
+      }
+      if (token.startsWith("window ")) {
+        mechanism = "window";
+        token = token.slice("window ".length).trim();
+      }
+      if (token === "") {
+        throw new CdpError(
+          `Line ${stepLine}: @viewport needs a size: desktop, phone, or WxH.`,
+        );
+      }
+      let canvas;
+      try {
+        canvas = parseCanvasSpec(token);
+      } catch (error) {
+        throw new CdpError(`Line ${stepLine}: ${errorMessage(error)}`);
+      }
+      steps.push({ kind: "viewport", canvas, mechanism, spec: token });
     } else {
       throw new CdpError(
         `Line ${stepLine}: unknown step "@${name}". Use ${STEP_NAMES.map((step) => `@${step}`).join(", ")}.`,
@@ -942,6 +1198,84 @@ export function buildPrepareScript({
   }
   lines.push("  return done;", "})()");
   return lines.join("\n");
+}
+
+/**
+ * The expression enable-plugin runs in the vault window. When Obsidian's trust
+ * prompt is showing, its button enables the vault's plugins itself; do not also
+ * run the programmatic enable sequence or the plugin can load twice. Otherwise
+ * enable the plugin directly. It returns synchronously because evaluate does
+ * not await a promise in repl mode; the command polls until the plugin appears.
+ * It deliberately leaves the Settings window for prepare-vault to close.
+ * Exported for unit tests.
+ */
+export function buildEnablePluginScript() {
+  return `(() => {
+  const enabled = () => {
+    try {
+      return Boolean(app.plugins.plugins["rss-dashboard"]);
+    } catch {
+      return false;
+    }
+  };
+  try {
+    const trust = [...document.querySelectorAll("button")].find((button) =>
+      /Trust author/.test(button.textContent ?? ""),
+    );
+    if (trust) {
+      trust.click();
+      return { enabled: enabled(), trustClicked: true };
+    }
+    Promise.resolve(app.plugins.setEnable(true))
+      .then(() => app.plugins.loadManifests())
+      .then(() => app.plugins.enablePluginAndSave("rss-dashboard"))
+      .catch(() => {});
+  } catch (error) {
+    return { enabled: enabled(), error: String(error) };
+  }
+  return { enabled: enabled() };
+})()`;
+}
+
+/** A read-only check for plugin-manager readiness and plugin state. */
+export function buildPluginEnabledProbeScript() {
+  return `(() => {
+  try {
+    const plugins = app.plugins;
+    const ready = Boolean(
+      plugins?.plugins &&
+      typeof plugins.setEnable === "function" &&
+      typeof plugins.loadManifests === "function" &&
+      typeof plugins.enablePluginAndSave === "function",
+    );
+    return {
+      ready,
+      enabled: ready && Boolean(plugins.plugins["rss-dashboard"]),
+    };
+  } catch {
+    return { ready: false, enabled: false };
+  }
+})()`;
+}
+
+/**
+ * The expression plugin-build runs in the vault window: report whether the
+ * plugin is loaded and the text of its running `onload`, which
+ * `Function.prototype.toString` returns as a slice of the evaluated source.
+ * Read-only; it never enables, disables, or closes anything. Exported for unit
+ * tests.
+ */
+export function buildPluginBuildScript() {
+  return `(() => {
+  const plugin = app.plugins.plugins["rss-dashboard"];
+  return {
+    instance: Boolean(plugin),
+    onloadSource:
+      typeof plugin?.onload === "function"
+        ? Function.prototype.toString.call(plugin.onload)
+        : undefined,
+  };
+})()`;
 }
 
 /** Fails with a pointed message when the runtime lacks a global WebSocket. */
@@ -1408,6 +1742,220 @@ async function pressKey(connection, key) {
   await connection.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
 }
 
+/**
+ * Resolves a viewport argument to a canvas: a named one (`desktop`, `phone`) or
+ * an explicit `WxH`. Exported so the sizes are unit-tested without a live app.
+ */
+export function parseCanvasSpec(token) {
+  const text = String(token ?? "")
+    .trim()
+    .toLowerCase();
+  if (Object.hasOwn(CANVASES, text)) {
+    return { name: text, ...CANVASES[text] };
+  }
+  const match = /^(\d{3,4})x(\d{3,4})$/.exec(text);
+  if (!match) {
+    throw new CdpError(
+      `Unknown viewport "${token}". Use ${Object.keys(CANVASES).join(", ")}, or WIDTHxHEIGHT such as 1440x900.`,
+    );
+  }
+  return { name: text, width: Number(match[1]), height: Number(match[2]) };
+}
+
+/**
+ * Names the layout band a measured viewport sits in, and whether it landed on a
+ * breakpoint. The band is the pair of stylesheet breakpoints around the width,
+ * so "1400-1600" means every `max-width: 1400px` rule is off and the
+ * `max-width: 1600px` one is on. `hover` and `pointer` are optional: a desktop
+ * render measures them as `hover`/`fine`, a phone as `none`/`coarse`. Exported
+ * for unit tests.
+ *
+ * @param {{ width: number | string, height: number | string, devicePixelRatio: number | string, hover?: string, pointer?: string }} input
+ */
+export function describeViewport(input) {
+  const { width, height, devicePixelRatio, hover, pointer } = input;
+  const measured = Math.round(Number(width));
+  const onEdge = LAYOUT_BREAKPOINTS.includes(measured);
+  let lower = 0;
+  let upper;
+  for (const edge of LAYOUT_BREAKPOINTS) {
+    if (edge < measured) {
+      lower = edge;
+    } else if (edge > measured && upper === undefined) {
+      upper = edge;
+    }
+  }
+  return {
+    width: measured,
+    height: Math.round(Number(height)),
+    devicePixelRatio: Number(devicePixelRatio),
+    band: onEdge ? String(measured) : `${lower}-${upper ?? "inf"}`,
+    onEdge,
+    // A phone reports `hover: none` and `pointer: coarse`; a desktop canvas does
+    // not, so a checklist item about touch needs these read back.
+    hover,
+    pointer,
+  };
+}
+
+/** `hover`/`pointer` as the renderer reports them, for the viewport line. */
+export function touchQuerySummary(viewport) {
+  return viewport?.hover && viewport?.pointer
+    ? `, hover ${viewport.hover}, pointer ${viewport.pointer}`
+    : "";
+}
+
+/** What the target's viewport is right now, as CSS pixels. */
+async function measureViewport(connection) {
+  const result = await evaluate(
+    connection,
+    "JSON.stringify({ width: innerWidth, height: innerHeight, devicePixelRatio, " +
+      "hover: matchMedia('(hover: none)').matches ? 'none' : 'hover', " +
+      "pointer: matchMedia('(pointer: coarse)').matches ? 'coarse' : 'fine' })",
+  );
+  return describeViewport(JSON.parse(result.value));
+}
+
+/**
+ * Asks the window for `canvas` until the viewport measures what was asked.
+ *
+ * Electron implements no `Browser.getWindowForTarget`/`setWindowBounds`, so the
+ * only lever is the renderer's `window.resizeTo`. That sets the viewport rather
+ * than the frame, but not exactly: at devicePixelRatio 2 it can return one CSS
+ * pixel short (1440 asks for 1439), so the next request adds whatever the last
+ * one did not deliver. `apply` performs one resize-and-measure and is injected
+ * so the convergence is unit-tested without a live app.
+ *
+ * @param {{ width: number, height: number }} canvas
+ * @param {(request: { width: number, height: number }) => Promise<{ width: number, height: number }>} apply
+ * @param {number} [attempts]
+ */
+export async function convergeWindowSize(canvas, apply, attempts = 3) {
+  let request = { width: canvas.width, height: canvas.height };
+  let viewport;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    viewport = await apply(request);
+    if (viewport.width === canvas.width && viewport.height === canvas.height) {
+      return viewport;
+    }
+    request = {
+      width: request.width + (canvas.width - viewport.width),
+      height: request.height + (canvas.height - viewport.height),
+    };
+  }
+  return viewport;
+}
+
+/**
+ * Resizes the real window, which the display must be able to host. A maximized
+ * window is restored to the requested size rather than left maximized.
+ */
+async function resizeWindowTo(connection, canvas) {
+  return convergeWindowSize(canvas, async ({ width, height }) => {
+    await evaluate(connection, `window.resizeTo(${width}, ${height}); true`);
+    await delay(400);
+    return measureViewport(connection);
+  });
+}
+
+/**
+ * Emulates a viewport. The override lives only as long as this CDP connection,
+ * which is why it is a repl step and never a separate call before a shot.
+ */
+async function emulateViewport(connection, canvas) {
+  await connection.send("Emulation.setDeviceMetricsOverride", {
+    width: canvas.width,
+    height: canvas.height,
+    deviceScaleFactor: canvas.deviceScaleFactor ?? 1,
+    mobile: Boolean(canvas.mobile),
+  });
+  // `setEmulatedMedia` cannot turn on `hover: none`/`pointer: coarse`; touch
+  // emulation is what makes a phone canvas behave like a phone. Without it a
+  // checklist item about touch silently measures a mouse.
+  await connection.send("Emulation.setTouchEmulationEnabled", {
+    enabled: Boolean(canvas.mobile),
+    maxTouchPoints: 5,
+  });
+  await delay(150);
+  return measureViewport(connection);
+}
+
+/** Applies a canvas and refuses a result outside the size it asked for. */
+export async function applyCanvas(connection, canvas, mechanism = "emulate") {
+  const viewport =
+    mechanism === "window"
+      ? await resizeWindowTo(connection, canvas)
+      : await emulateViewport(connection, canvas);
+  if (
+    canvas.minWidth !== undefined &&
+    (viewport.width < canvas.minWidth || viewport.width > canvas.maxWidth)
+  ) {
+    const hint =
+      mechanism === "window"
+        ? `The window did not take that size: the display may be too small for it. Exit fullscreen if it is in it, or emulate with "@viewport ${canvas.name}".`
+        : "Emulation did not take; keep the step in the same connection and retry.";
+    throw new CdpError(
+      `Asked for ${canvas.width}x${canvas.height} (${canvas.name}) and measured ` +
+        `${viewport.width}x${viewport.height} @ ${viewport.devicePixelRatio}. ${hint}`,
+    );
+  }
+  return viewport;
+}
+
+/**
+ * Extracts the running version from a renderer probe. `app.version` is not in
+ * `obsidian.d.ts`, so the probe records whatever the build happens to expose and
+ * falls back to the window title, which Obsidian titles
+ * `<vault> - Obsidian <version>`. Exported for unit tests.
+ */
+export function runningVersionFromProbe(probe) {
+  const record = probe ?? {};
+  for (const key of ["version", "appVersion", "currentVersion"]) {
+    const value = record[key];
+    if (typeof value === "string" && VERSION_LIKE.test(value)) {
+      return { version: value.trim(), source: key, probe: record };
+    }
+  }
+  const match = /\bObsidian\s+v?(\d+\.\d+\.\d+)\b/i.exec(
+    String(record.title ?? ""),
+  );
+  if (match) {
+    return { version: match[1], source: "title", probe: record };
+  }
+  return { version: undefined, source: undefined, probe: record };
+}
+
+const VERSION_LIKE = /^\d+\.\d+\.\d+$/;
+
+/** Asks the running renderer which version it is. */
+async function readRunningVersion(connection) {
+  const result = await evaluate(
+    connection,
+    `JSON.stringify((() => {
+      const probe = { title: String(document.title ?? "") };
+      for (const name of ["version", "appVersion", "currentVersion"]) {
+        try {
+          const value = app[name];
+          if (typeof value === "string" && value) probe[name] = value;
+        } catch {}
+      }
+      return probe;
+    })())`,
+  );
+  return runningVersionFromProbe(JSON.parse(result.value));
+}
+
+/** Reads the loaded plugin's instance state and running onload text. */
+async function readPluginBuild(connection) {
+  const result = await evaluate(connection, buildPluginBuildScript());
+  const value = result?.value ?? {};
+  return {
+    instance: Boolean(value.instance),
+    onloadSource:
+      typeof value.onloadSource === "string" ? value.onloadSource : undefined,
+  };
+}
+
 /** Resolves a visible selector to the center of its bounds in CSS viewport pixels. */
 async function clickPoint(connection, selector) {
   const expression = `(() => {
@@ -1580,10 +2128,11 @@ async function tryAttachOnce({
   });
   if (!ownership.ok) {
     connection.close();
+    const refusal = describeOwnershipRefusal(ownership, chosen.port, target);
     if (pinnedPort) {
-      throw new CdpError(ownership.message);
+      throw new CdpError(refusal);
     }
-    return { ok: false, sawTargets: true, reason: ownership.message };
+    return { ok: false, sawTargets: true, reason: refusal };
   }
   if (!settings) {
     return { ok: true, connection, port: chosen.port, target, vaultPath };
@@ -1669,6 +2218,14 @@ async function openTarget(host, ports, title, options = {}) {
   throw new CdpError(outcome.reason);
 }
 
+/** Reveals a shot's `--focus` subject, failing when its selector matches nothing. */
+async function focusOn(connection, selector) {
+  if (selector === undefined) return;
+  const value = (await evaluate(connection, focusScript(selector))).value;
+  const failure = focusResultError(selector, value);
+  if (failure) throw failure;
+}
+
 /** Runs every step over one connection, reconnecting on `@target`, `@settings` and `@vault`. */
 async function runBatch(options, initialConnection, steps) {
   let connection = initialConnection;
@@ -1711,8 +2268,11 @@ async function runBatch(options, initialConnection, steps) {
       } else if (step.kind === "wait") {
         await delay(step.ms);
       } else if (step.kind === "shot") {
+        await focusOn(connection, step.focus);
         await screenshot(connection, step.path);
-        console.log(`shot -> ${step.path}`);
+        console.log(
+          `shot -> ${step.path}${step.focus ? ` (focus ${step.focus})` : ""}`,
+        );
       } else if (step.kind === "key") {
         for (let i = 0; i < step.count; i += 1) {
           await pressKey(connection, step.key);
@@ -1732,6 +2292,15 @@ async function runBatch(options, initialConnection, steps) {
       } else if (step.kind === "ax") {
         console.log(
           JSON.stringify(await readAxNode(connection, step.selector), null, 2),
+        );
+      } else if (step.kind === "viewport") {
+        const viewport = await applyCanvas(
+          connection,
+          step.canvas,
+          step.mechanism,
+        );
+        console.log(
+          `viewport ${step.spec} (${step.mechanism}) -> ${viewport.width}x${viewport.height} @ ${viewport.devicePixelRatio}, band ${viewport.band}${viewport.onEdge ? ", on a breakpoint" : ""}${touchQuerySummary(viewport)}`,
         );
       } else if (step.kind === "axquery") {
         console.log(
@@ -1773,21 +2342,55 @@ export function assertClickGuard(options, pinnedPort) {
   }
 }
 
-/** Refuses prepare-vault before any side effect unless it can only touch our windows. */
-function assertPrepareVaultGuard(options, pinnedPort) {
+/**
+ * Refuses a vault-scoped write unless the port is pinned and the expected vault
+ * is known, so it can only touch this session's own instance.
+ */
+function assertVaultScopedGuard(
+  options,
+  pinnedPort,
+  { command, expectVault, profile },
+) {
   if (normalizeVaultPath(options.expectVault) === undefined) {
     throw new CdpError(
-      "Refusing prepare-vault: pass --expect-vault so the Settings window it " +
-        "closes can be matched to the vault you meant.",
+      `Refusing ${command}: pass --expect-vault ${expectVault}`,
     );
   }
   if (!pinnedPort) {
-    throw new CdpError(
-      "Refusing prepare-vault: pass --profile so the port is pinned to this " +
-        "session's own Obsidian. Without it it may close another session's " +
-        "picker or Settings window.",
-    );
+    throw new CdpError(`Refusing ${command}: pass --profile ${profile}`);
   }
+}
+
+/** Refuses prepare-vault before any side effect unless it can only touch our windows. */
+function assertPrepareVaultGuard(options, pinnedPort) {
+  assertVaultScopedGuard(options, pinnedPort, {
+    command: "prepare-vault",
+    expectVault:
+      "so the Settings window it closes can be matched to the vault you meant.",
+    profile:
+      "so the port is pinned to this session's own Obsidian. Without it it may " +
+      "close another session's picker or Settings window.",
+  });
+}
+
+/** Refuses enable-plugin before it changes a profile this session does not own. */
+export function assertEnablePluginGuard(options, pinnedPort) {
+  assertVaultScopedGuard(options, pinnedPort, {
+    command: "enable-plugin",
+    expectVault: "so the plugin is enabled only in the vault you meant.",
+    profile:
+      "so the port is pinned to this session's own Obsidian. Without it it may " +
+      "enable plugins in another session's vault.",
+  });
+}
+
+/** Refuses plugin-build unless the probe can only read this session's vault. */
+export function assertPluginBuildGuard(options, pinnedPort) {
+  assertVaultScopedGuard(options, pinnedPort, {
+    command: "plugin-build",
+    expectVault: "so the probe reads the vault you meant.",
+    profile: "so the port is pinned to this session's own Obsidian.",
+  });
 }
 
 /** Waits for the expected vault's Settings window and returns its target. */
@@ -1885,6 +2488,63 @@ async function prepareVault(options, connection) {
   );
 }
 
+/**
+ * Enables rss-dashboard in the attached vault. A fresh `--user-data-dir` keeps
+ * Restricted mode on, and the only documented alternative is a UI click, so the
+ * sequence has to run in the renderer. It is separate from prepare-vault
+ * because prepare-vault is cleanup: folding an enable into it would re-enable a
+ * plugin a drive had deliberately disabled. The Settings window that enabling
+ * opens is left to prepare-vault, which runs next.
+ */
+async function enablePlugin(options, connection) {
+  const budgetMs = options.waitMs || DEFAULT_PLUGIN_WAIT_MS;
+  const probe = async () => {
+    try {
+      return (await evaluate(connection, buildPluginEnabledProbeScript()))
+        .value;
+    } catch {
+      // The vault window can still be initialising after CDP answers.
+      return undefined;
+    }
+  };
+  const initial = await pollUntilReady({
+    attempt: async () => {
+      const value = await probe();
+      return value?.ready ? value : undefined;
+    },
+    budgetMs,
+    onTimeout: () =>
+      new CdpError(
+        `rss-dashboard could not become ready within ${budgetMs}ms. Confirm the vault was ` +
+          `opened with the IPC vault-open call, and see its obsidian.log.`,
+      ),
+  });
+  if (!initial.enabled) {
+    const kickoff = (await evaluate(connection, buildEnablePluginScript()))
+      .value;
+    if (kickoff?.error) {
+      throw new CdpError(`Could not start rss-dashboard: ${kickoff.error}`);
+    }
+    if (!kickoff?.enabled) {
+      await pollUntilReady({
+        attempt: async () => {
+          const value = await probe();
+          return value?.enabled ? value : undefined;
+        },
+        budgetMs,
+        onTimeout: () =>
+          new CdpError(
+            `rss-dashboard did not load within ${budgetMs}ms. Confirm the vault was ` +
+              `opened with the IPC vault-open call, and see its obsidian.log.`,
+          ),
+      });
+    }
+  }
+  console.log(
+    `enable-plugin: rss-dashboard is enabled in ${options.expectVault}.`,
+  );
+}
+
 async function listTargets(options) {
   const found = [];
   for (const port of options.ports) {
@@ -1915,13 +2575,10 @@ async function main() {
     console.log(USAGE);
     return;
   }
-  if (options.command === "targets") {
-    await listTargets(options);
-    return;
-  }
 
-  assertWebSocket();
-
+  // Resolve `--profile` to its recorded port before anything reads `ports`, so
+  // `targets` cannot fall back to probing the default ports of some other
+  // instance while this session's window is open under it.
   let ports = options.ports;
   let pinnedPort = false;
   if (options.profile) {
@@ -1929,6 +2586,13 @@ async function main() {
     pinnedPort = true;
     options.ports = ports;
   }
+
+  if (options.command === "targets") {
+    await listTargets(options);
+    return;
+  }
+
+  assertWebSocket();
 
   const steps =
     options.command === "repl" ? parseBatch(readInput(options.args[0])) : [];
@@ -1944,6 +2608,21 @@ async function main() {
   }
   if (options.command === "prepare-vault") {
     assertPrepareVaultGuard(options, pinnedPort);
+  }
+  if (options.command === "enable-plugin") {
+    assertEnablePluginGuard(options, pinnedPort);
+  }
+  if (options.command === "plugin-build") {
+    assertPluginBuildGuard(options, pinnedPort);
+  }
+  if (
+    (options.command === "viewport" ||
+      steps.some((step) => step.kind === "viewport")) &&
+    !pinnedPort
+  ) {
+    throw new CdpError(
+      "viewport needs --profile: it resizes a window, so the port must be pinned to this session's own instance.",
+    );
   }
 
   const { connection } = await openTarget(options.host, ports, options.target, {
@@ -1962,14 +2641,73 @@ async function main() {
       await prepareVault(options, connection);
       return;
     }
+    if (options.command === "enable-plugin") {
+      await enablePlugin(options, connection);
+      return;
+    }
+    if (options.command === "plugin-build") {
+      const probe = await readPluginBuild(connection);
+      if (options.json) {
+        console.log(JSON.stringify(probe, null, 2));
+      } else {
+        console.log(
+          `plugin-build: instance ${probe.instance ? "true" : "false"}, ` +
+            `onload ${probe.onloadSource ? `${probe.onloadSource.length} chars` : "unreadable"}.`,
+        );
+      }
+      return;
+    }
+    if (options.command === "version") {
+      const running = await readRunningVersion(connection);
+      if (options.json) {
+        console.log(JSON.stringify(running, null, 2));
+      } else if (running.version) {
+        console.log(
+          `Obsidian ${running.version} (from ${running.source}) — quote this in evidence; the exe's ProductVersion is the installer's build.`,
+        );
+      } else {
+        console.log(
+          `Running version not reported (title ${JSON.stringify(running.probe.title)}). Record the Settings window's "Version" row instead.`,
+        );
+      }
+      if (!running.version) process.exitCode = 1;
+      return;
+    }
+    if (options.command === "viewport") {
+      const requested = options.args[0];
+      if (requested === undefined || requested === "report") {
+        const viewport = await measureViewport(connection);
+        console.log(
+          options.json
+            ? JSON.stringify(viewport, null, 2)
+            : `viewport ${viewport.width}x${viewport.height} @ ${viewport.devicePixelRatio}, band ${viewport.band}${viewport.onEdge ? ", on a breakpoint" : ""}${touchQuerySummary(viewport)}`,
+        );
+        return;
+      }
+      const canvas = parseCanvasSpec(requested);
+      const viewport = await applyCanvas(connection, canvas, "window");
+      console.log(
+        options.json
+          ? JSON.stringify(
+              { requested: canvas.name, mechanism: "window", ...viewport },
+              null,
+              2,
+            )
+          : `viewport ${requested} (window bounds) -> ${viewport.width}x${viewport.height} @ ${viewport.devicePixelRatio}, band ${viewport.band}${viewport.onEdge ? ", on a breakpoint" : ""}${touchQuerySummary(viewport)}`,
+      );
+      return;
+    }
     if (options.command === "eval") {
       const code = readInput(options.args[0]);
       console.log(renderValue(await evaluate(connection, code)));
       return;
     }
     if (options.command === "shot") {
+      await focusOn(connection, options.focus);
       await screenshot(connection, options.args[0]);
-      console.log(`Wrote ${options.args[0]}`);
+      console.log(
+        `Wrote ${options.args[0]}${options.focus ? ` (focus ${options.focus})` : ""}`,
+      );
       return;
     }
     await runBatch(options, connection, steps);

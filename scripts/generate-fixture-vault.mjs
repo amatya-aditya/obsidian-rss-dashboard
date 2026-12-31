@@ -70,6 +70,22 @@ export const FIXTURE_FEED_URL = `${FIXTURE_SERVER_ORIGIN}${FIXTURE_FEED_PATH}`;
 // repository. It names WordPress, so the Save path reaches the same discovery
 // through the plugin's WordPress fallback too.
 export const FEED_ADVERTISING_PAGE = "feed-advertising-page.html";
+// The seeded podcast's audio (#1929). The fixture server synthesizes the tone
+// rather than committing a binary, answers it with byte ranges so a media
+// element can seek, and trickles it so a download is still in flight after
+// playback starts. See "Podcast audio and the fixture server" in
+// docs/development/fixture-vault.md.
+export const PODCAST_AUDIO_PATH = "/podcast-audio.wav";
+export const PODCAST_AUDIO_SECONDS = 600;
+export const PODCAST_AUDIO_SAMPLE_RATE = 8000;
+/** The byte length of the synthesized tone, which the seed declares as its length. */
+export function podcastAudioByteLength(seconds = PODCAST_AUDIO_SECONDS) {
+  return 44 + Math.floor(seconds * PODCAST_AUDIO_SAMPLE_RATE) * 2;
+}
+/** The address the seeded episode `episodeNumber` streams and downloads from. */
+export function podcastAudioUrl(episodeNumber) {
+  return `${FIXTURE_SERVER_ORIGIN}${PODCAST_AUDIO_PATH}?episode=${episodeNumber}`;
+}
 
 // The tracking-counter scenarios (#1169) point their counters at images the
 // fixture server also serves, so the counter genuinely loads: a 404 would take
@@ -793,15 +809,15 @@ function youtubeItems() {
 function podcastItems() {
   const feed = feedById("fx-podcast");
   const episodes = [
-    { n: 5, daysAgo: 1, duration: "00:48:10", state: {} },
+    { n: 5, daysAgo: 1, duration: "00:10:00", state: {} },
     {
       n: 4,
       daysAgo: 8,
-      duration: "01:02:45",
+      duration: "00:10:00",
       state: {
         playbackProgress: {
-          position: 1520,
-          duration: 3765,
+          position: 240,
+          duration: 600,
           lastUpdated: BASE_MS - 2 * DAY_MS,
         },
         tags: [TAGS.podcast],
@@ -810,21 +826,21 @@ function podcastItems() {
     {
       n: 3,
       daysAgo: 15,
-      duration: "00:55:00",
+      duration: "00:10:00",
       state: { read: true, starred: true },
     },
-    { n: 2, daysAgo: 22, duration: "00:39:30", state: { read: true } },
+    { n: 2, daysAgo: 22, duration: "00:10:00", state: { read: true } },
     {
       n: 1,
       daysAgo: 29,
-      duration: "00:12:05",
+      duration: "00:10:00",
       episodeType: "trailer",
       state: {},
     },
   ];
   return episodes.map((episode) => {
-    const audioUrl = `${LINK_BASE}/podcast/episode-${episode.n}.mp3`;
-    return item(feed, {
+    const audioUrl = podcastAudioUrl(episode.n);
+    const built = item(feed, {
       title: `Fixture episode ${episode.n}`,
       link: `${LINK_BASE}/podcast/${episode.n}`,
       guid: `${LINK_BASE}/podcast/guid-${episode.n}`,
@@ -841,10 +857,20 @@ function podcastItems() {
         episodeType: episode.episodeType ?? "full",
         season: 1,
         episode: episode.n,
-        enclosure: { url: audioUrl, type: "audio/mpeg", length: "0" },
+        enclosure: {
+          url: audioUrl,
+          type: "audio/wav",
+          length: String(podcastAudioByteLength()),
+        },
       },
       state: episode.state,
     });
+    if (episode.n === 5) {
+      // Chapters come from the episode notes, so its notes carry timestamps:
+      // the chapter line is part of what a source switch must hold still.
+      built.item.content = `${built.item.content ?? ""}<p>Chapters</p><p>00:00 Cold open<br>02:30 The harbour feed<br>05:00 Offline listening<br>08:00 Wrap-up</p>`;
+    }
+    return built;
   });
 }
 

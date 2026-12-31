@@ -20,6 +20,59 @@ describe("showSaveOptionsMenu", () => {
     document.body.replaceChildren();
   });
 
+  it("puts a surface-specific entry before the two save choices", () => {
+    const onCustomSave = vi.fn();
+    showSaveOptionsMenu(new MouseEvent("click"), anchor, {
+      ...handlers,
+      onCustomSave,
+      extraItems: (menu) => {
+        menu.addItem((item) =>
+          item.setTitle("Undo delete").setIcon("rotate-ccw"),
+        );
+      },
+    });
+
+    // The Reader view's own Save menu lists the podcast audio action first, so
+    // the inline reader must not read the other way round (#1911).
+    expect(Menu.lastItems.map((item) => item.title)).toEqual([
+      "Undo delete",
+      "Save with default settings",
+      "Save to custom folder...",
+    ]);
+
+    Menu.lastItems[2]?.trigger?.();
+    expect(onCustomSave).toHaveBeenCalledWith("save");
+  });
+
+  it("offers the saved note and a copy when the article is already saved", () => {
+    const openSavedNote = vi.fn();
+    const onCustomSave = vi.fn();
+    showSaveOptionsMenu(new MouseEvent("click"), anchor, {
+      ...handlers,
+      onCustomSave,
+      isSaved: true,
+      openSavedNote,
+      extraItems: (menu) => {
+        menu.addItem((item) =>
+          item.setTitle("Delete podcast download").setIcon("trash-2"),
+        );
+      },
+    });
+
+    expect(Menu.lastItems.map((item) => item.title)).toEqual([
+      "Delete podcast download",
+      "Open saved note",
+      "Save a copy with a custom template…",
+    ]);
+    Menu.lastItems[1]?.trigger?.();
+    expect(openSavedNote).toHaveBeenCalledOnce();
+
+    // The copy entry says copy, so it must ask for a copy: a surface that
+    // forwards the intent cannot quietly save over the note (#1948).
+    Menu.lastItems[2]?.trigger?.();
+    expect(onCustomSave).toHaveBeenCalledWith("copy");
+  });
+
   it("opens at the mouse position for a click in the main window", () => {
     const atMouse = vi.spyOn(Menu.prototype, "showAtMouseEvent");
     const atPosition = vi.spyOn(Menu.prototype, "showAtPosition");

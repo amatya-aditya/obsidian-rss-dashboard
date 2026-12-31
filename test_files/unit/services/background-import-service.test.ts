@@ -22,7 +22,9 @@ import {
   BackgroundImportService,
   type BackgroundImportServiceDeps,
 } from "../../../src/services/background-import-service";
+import { BACKGROUND_IMPORT_FEED_REQUEST_TIMEOUT_MS } from "../../../src/services/feed-timeout";
 import type { ImportBatchSummary } from "../../../src/services/import-announcements";
+import { createImportStatusBarItem } from "../../../src/services/background-import-runner";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
 // Testable interface for accessing private members of BackgroundImportService
@@ -272,6 +274,132 @@ describe("BackgroundImportService", () => {
     });
   });
 
+  describe("feed refresh timeout inheritance for imported feeds", () => {
+    it("leaves new Update feeds inheriting globally and preserves duplicate overrides", async () => {
+      const existingFeed: Feed = {
+        title: "Existing feed",
+        url: "https://example.com/existing.xml",
+        folder: "Inbox",
+        items: [],
+        lastUpdated: 0,
+        mediaType: "article",
+        refreshTimeoutSeconds: 17,
+      };
+      const deps = makeDeps({
+        feeds: [existingFeed],
+        feedRefreshTimeoutSeconds: 5,
+      });
+      const done = drained();
+      deps.feedParser.parseFeed = vi.fn().mockResolvedValue({
+        title: "New feed",
+        url: "https://example.com/new.xml",
+        folder: "Inbox",
+        items: [],
+        lastUpdated: 0,
+        mediaType: "article",
+      });
+      const service = new BackgroundImportService({ ...deps, ...done });
+
+      const result = await service.ingestFeedsForBackgroundImport(
+        [
+          { title: "Duplicate feed", url: existingFeed.url },
+          { title: "New feed", url: "https://example.com/new.xml" },
+        ],
+        { mode: "update" },
+      );
+      await done.promise;
+
+      expect(result).toMatchObject({ addedCount: 1, skippedCount: 1 });
+      expect(deps._settings.feeds).toHaveLength(2);
+      expect(deps._settings.feeds[0]).toBe(existingFeed);
+      expect(existingFeed.refreshTimeoutSeconds).toBe(17);
+      expect(deps._settings.feeds[1]).not.toHaveProperty(
+        "refreshTimeoutSeconds",
+      );
+    });
+
+    it("recreates Replace feeds without carrying their prior timeout overrides", async () => {
+      const replacedFeed: Feed = {
+        title: "Old feed",
+        url: "https://example.com/feed.xml",
+        folder: "Inbox",
+        items: [],
+        lastUpdated: 0,
+        mediaType: "article",
+        refreshTimeoutSeconds: 23,
+      };
+      const deps = makeDeps({
+        feeds: [replacedFeed],
+        feedRefreshTimeoutSeconds: 5,
+      });
+      const done = drained();
+      deps.feedParser.parseFeed = vi.fn().mockResolvedValue({
+        title: "Imported feed",
+        url: replacedFeed.url,
+        folder: "Inbox",
+        items: [],
+        lastUpdated: 0,
+        mediaType: "article",
+      });
+      const service = new BackgroundImportService({ ...deps, ...done });
+
+      const result = await service.ingestFeedsForBackgroundImport(
+        [{ title: "Imported feed", url: replacedFeed.url }],
+        { mode: "overwrite" },
+      );
+      await done.promise;
+
+      expect(result).toMatchObject({ addedCount: 1, skippedCount: 0 });
+      expect(deps._settings.feeds).toHaveLength(1);
+      expect(deps._settings.feeds[0]).not.toBe(replacedFeed);
+      expect(deps._settings.feeds[0]).not.toHaveProperty(
+        "refreshTimeoutSeconds",
+      );
+    });
+  });
+
+  it("keeps starred articles imported while the first fetch was waiting", async () => {
+    const url = "https://example.com/feed.xml";
+    const stored: Feed = {
+      title: "My name",
+      url,
+      folder: "Inbox",
+      items: [],
+      lastUpdated: 0,
+    };
+    const article = (guid: string, starred: boolean) => ({
+      title: guid,
+      link: `https://example.com/${guid}`,
+      description: "",
+      pubDate: "Mon, 01 Jan 2024 00:00:00 GMT",
+      guid,
+      read: false,
+      starred,
+      tags: [],
+      feedTitle: "Website title",
+      feedUrl: url,
+      coverImage: "",
+    });
+    const deps = makeDeps({
+      feeds: [{ ...stored, items: [article("old", true), article("a", true)] }],
+    });
+    deps.feedParser.parseFeed = vi.fn().mockResolvedValue({
+      ...stored,
+      items: [article("a", false), article("b", false)],
+    });
+    const service = new BackgroundImportService(
+      deps,
+    ) as unknown as TestableBackgroundImportService;
+    service.backgroundImportQueue = [{ ...stored }];
+    service.backgroundImportTotalCount = 1;
+    await service.processBackgroundImportWorker(1, 1, false);
+
+    const items = deps._settings.feeds[0]?.items ?? [];
+    expect(
+      Object.fromEntries(items.map((item) => [item.guid, item.starred])),
+    ).toEqual({ old: true, a: true, b: false });
+  });
+
   describe("parseFeedWithTimeout", () => {
     it("reports a successfully hydrated imported feed for post-import work", async () => {
       const onFeedImported = vi.fn();
@@ -356,6 +484,34 @@ describe("BackgroundImportService", () => {
         ).parseFeedWithTimeout("https://example.com/recovered.xml"),
       ).rejects.toThrow("Timed out");
       expect(deps.feedParser.parseFeed).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the initial import fetch on its independent 30-second timeout", async () => {
+      vi.useFakeTimers();
+      const deps = makeDeps({ feedRefreshTimeoutSeconds: 5 });
+      deps.feedParser.parseFeed = vi
+        .fn()
+        .mockImplementation(() => new Promise<Feed>(() => {}));
+      const service = new BackgroundImportService(deps);
+      const parsePromise = (
+        service as unknown as TestableBackgroundImportService
+      ).parseFeedWithTimeout("https://example.com/slow.xml");
+      let timedOut = false;
+      void parsePromise.catch((error: unknown) => {
+        timedOut = error instanceof Error && error.message === "Timed out";
+      });
+
+      try {
+        expect(BACKGROUND_IMPORT_FEED_REQUEST_TIMEOUT_MS).toBe(30_000);
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(timedOut).toBe(false);
+        await vi.advanceTimersByTimeAsync(24_999);
+        expect(timedOut).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(timedOut).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("marks a feed as timed out after exhausting the hard timeout", async () => {
@@ -529,10 +685,13 @@ describe("BackgroundImportService", () => {
 
   describe("updateBackgroundImportProgress", () => {
     it("updates the .import-statusbar-text span with current/total and feed title", async () => {
-      const statusBarItem = createDiv();
-      const textSpan = createSpan();
-      textSpan.className = "import-statusbar-text";
-      statusBarItem.appendChild(textSpan);
+      const statusBarItem = createImportStatusBarItem(
+        () => document.body.createDiv(),
+        10,
+      );
+      const textSpan = statusBarItem.querySelector<HTMLElement>(
+        ".import-statusbar-text",
+      )!;
 
       const deps = makeDeps();
       deps.addStatusBarItem = vi.fn(() => statusBarItem);
@@ -547,6 +706,17 @@ describe("BackgroundImportService", () => {
 
       expect(textSpan.textContent).toContain("3/10");
       expect(textSpan.textContent).toContain("My Feed");
+      expect(textSpan.getAttribute("role")).toBe("progressbar");
+      expect(textSpan.getAttribute("aria-label")).toBe(
+        "Background import progress",
+      );
+      expect(textSpan.getAttribute("aria-valuemin")).toBe("0");
+      expect(textSpan.getAttribute("aria-valuemax")).toBe("10");
+      expect(textSpan.getAttribute("aria-valuenow")).toBe("3");
+      expect(textSpan.getAttribute("aria-valuetext")).toBe(
+        "3 of 10 feeds processed. Currently fetching My Feed.",
+      );
+      expect(textSpan.hasAttribute("aria-live")).toBe(false);
     });
   });
 

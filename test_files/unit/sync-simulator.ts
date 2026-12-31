@@ -103,7 +103,7 @@ export class SyncSimulator {
     for (const [index, path] of paths.entries()) {
       if (index > 0 && options.delayMs) {
         await new Promise<void>((resolve) =>
-          setTimeout(resolve, options.delayMs),
+          window.setTimeout(resolve, options.delayMs),
         );
       }
       if (this.deliverFile(path)) delivered.push(path);

@@ -22,6 +22,7 @@ import {
   FeedMetadata,
   FeedRefreshState,
   FeedKeywordRulesSettings,
+  KeywordFilterRule,
   FeedIngestionCandidate,
   FeedIngestionOptions,
   FeedIngestionResult,
@@ -64,14 +65,22 @@ import {
   type ImportResult,
 } from "./src/services/import-export-service";
 import { ImportConfirmationModal } from "./src/settings/modals/import-confirmation-modal";
-import type { ExportBlobResult } from "./src/utils/export-utils";
+import {
+  saveExportToVault,
+  type ExportBlobResult,
+} from "./src/utils/export-utils";
 import { BackgroundImportService } from "./src/services/background-import-service";
 import { FeedRefreshScheduler } from "./src/services/feed-refresh-scheduler";
 import {
+  IMPORT_ANNOUNCEMENT_EVENT,
+  importBatchCompletedMessage,
+  importBatchStartedMessage,
   hasImportFailures,
   importBatchFailureMessage,
+  importBatchStoppedMessage,
 } from "./src/services/import-announcements";
 import { REFRESH_ANNOUNCEMENT_EVENT } from "./src/services/refresh-announcements";
+import { createLiveRegion } from "./src/utils/live-region";
 import { OpmlManager } from "./src/services/opml-manager";
 import { PreviewImageCache } from "./src/services/preview-image-cache";
 import {
@@ -85,6 +94,7 @@ import {
   type FeedRefreshIntent,
 } from "./src/services/feed-refresh-runner";
 import { FeedSubscriptionService } from "./src/services/feed-subscription-service";
+import { KeywordAutoReadService } from "./src/services/keyword-auto-read-service";
 import { SettingsImportApplier } from "./src/services/settings-import-applier";
 import { SettingsStore } from "./src/services/settings-store";
 import { TagChipRadiusSync } from "./src/services/tag-chip-radius-sync";
@@ -98,6 +108,10 @@ import { ImportOpmlModal } from "./src/modals/import-opml-modal";
 import { ImportStarredModal } from "./src/modals/import-starred-modal";
 import { AddFeedModal } from "./src/modals/feed-manager/add-feed-modal";
 import { StorageMigrationModal } from "./src/modals/storage-migration-modal";
+import {
+  AutoReadRuleConfirmModal,
+  type AutoReadRuleMode,
+} from "./src/modals/auto-read-rule-confirm-modal";
 import { WhatsNewModal } from "./src/modals/whats-new-modal";
 import { ShortcutHelpModal } from "./src/modals/shortcut-help-modal";
 import { shouldShowStorageDeprecationPrompt } from "./src/utils/storage-deprecation-prompt";
@@ -126,6 +140,10 @@ import { ProxyCheckStore } from "./src/utils/proxy-check";
 import { registerPaletteCommands } from "./src/commands/palette-commands";
 import { VersionStatusBarFeature } from "./src/settings/version-status-bar";
 import { SavedArticleAssociationService } from "./src/services/saved-article-association-service";
+import { PodcastDownloadService } from "./src/services/podcast-download-service";
+import { PodcastDeletionQueue } from "./src/services/podcast-deletion-queue";
+import { PodcastDownloadRecordStore } from "./src/services/podcast-download-records";
+import { PodcastDownloadRetention } from "./src/services/podcast-download-retention";
 
 export interface FiltersUpdatedEventPayload {
   source: string;
@@ -206,6 +224,7 @@ export type {
 } from "./src/types/types";
 
 export default class RssDashboardPlugin extends Plugin {
+  private autoReadProcessing: Promise<void> = Promise.resolve();
   settings!: RssDashboardSettings;
   feedParser!: FeedParser;
   articleSaver!: ArticleSaver;
@@ -240,9 +259,34 @@ export default class RssDashboardPlugin extends Plugin {
   private readonly settingsImportApplier: SettingsImportApplier;
   private readonly savedArticleAssociationService =
     new SavedArticleAssociationService();
+  public readonly podcastDownloadRecords: PodcastDownloadRecordStore;
+  public readonly podcastDeletionQueue: PodcastDeletionQueue;
+  public readonly podcastDownloadService: PodcastDownloadService;
+  public readonly podcastDownloadRetention: PodcastDownloadRetention;
 
   constructor(app: App, manifest: ConstructorParameters<typeof Plugin>[1]) {
     super(app, manifest);
+    this.podcastDownloadRecords = new PodcastDownloadRecordStore(app);
+    this.podcastDeletionQueue = new PodcastDeletionQueue(app);
+    this.podcastDownloadService = new PodcastDownloadService(
+      app,
+      () =>
+        this.settings?.media?.podcastAudioFolder ??
+        DEFAULT_SETTINGS.media.podcastAudioFolder ??
+        "RSS Dashboard/Saved podcasts",
+      this.podcastDownloadRecords,
+      this.podcastDeletionQueue,
+    );
+    this.podcastDownloadRetention = new PodcastDownloadRetention({
+      app,
+      getFolder: () =>
+        this.settings?.media?.podcastAudioFolder ??
+        DEFAULT_SETTINGS.media.podcastAudioFolder ??
+        "RSS Dashboard/Saved podcasts",
+      getMedia: () => this.settings?.media,
+      records: this.podcastDownloadRecords,
+      downloads: this.podcastDownloadService,
+    });
     this.autoBackupCoordinator = new AutoBackupCoordinator({
       writeSnapshot: () => this.backupService.performAutoBackups(),
       shouldWriteSnapshot: () => {
@@ -400,7 +444,16 @@ export default class RssDashboardPlugin extends Plugin {
       ensureFolderExists: (folder, opts) =>
         this.ensureFolderExists(folder, opts),
       addStatusBarItem: () => this.addStatusBarItem(),
-      beginGlobalOperation: (total) => this.feedOperationTracker.begin(total),
+      beginGlobalOperation: (total) => {
+        const signal = this.feedOperationTracker.begin(total);
+        if (signal) {
+          this.app.workspace.trigger(
+            IMPORT_ANNOUNCEMENT_EVENT,
+            importBatchStartedMessage(total),
+          );
+        }
+        return signal;
+      },
       updateGlobalOperationProgress: (completed, total) =>
         this.feedOperationTracker.updateProgress(completed, total),
       endGlobalOperation: () => this.feedOperationTracker.end(),
@@ -416,13 +469,18 @@ export default class RssDashboardPlugin extends Plugin {
         if (hasImportFailures(summary)) {
           const message = importBatchFailureMessage(summary);
           new Notice(message);
-          this.app.workspace.trigger(REFRESH_ANNOUNCEMENT_EVENT, message);
+          this.app.workspace.trigger(IMPORT_ANNOUNCEMENT_EVENT, message);
           return;
         }
-        new Notice(
-          `Background import completed. Processed ${summary.processedCount} feeds.`,
-        );
+        const message = importBatchCompletedMessage(summary);
+        new Notice(message);
+        this.app.workspace.trigger(IMPORT_ANNOUNCEMENT_EVENT, message);
       },
+      onImportQueueCancelled: () =>
+        this.app.workspace.trigger(
+          IMPORT_ANNOUNCEMENT_EVENT,
+          importBatchStoppedMessage(),
+        ),
     });
   }
 
@@ -456,6 +514,8 @@ export default class RssDashboardPlugin extends Plugin {
     this.importExportService = new ImportExportService({
       settings: this.settings,
       isMobile: Platform.isMobileApp,
+      saveToVault: (blob, filename) =>
+        saveExportToVault(this.app, blob, filename),
       getPortableDataBundle: () => this.getPortableDataBundle(),
       importPortableDataBundle: (bundle) =>
         this.settingsImportApplier.applyPortableDataBundleImport(bundle),
@@ -801,6 +861,47 @@ export default class RssDashboardPlugin extends Plugin {
 
   public notifyFiltersUpdated(payload: FiltersUpdatedEventPayload): void {
     this.app.workspace.trigger("rss-dashboard:filters-updated", payload);
+    void this.enqueueAutoReadProcessing();
+  }
+
+  public async chooseAutoReadMode(
+    rule: KeywordFilterRule,
+    feed?: Feed,
+    feedRules?: FeedKeywordRulesSettings,
+  ): Promise<AutoReadRuleMode> {
+    const unreadCount = KeywordAutoReadService.countCurrentUnreadMatches(
+      this.settings,
+      rule,
+      feed,
+      feedRules,
+    );
+    if (unreadCount === 0) return "current-and-future";
+    return new AutoReadRuleConfirmModal(this.app, unreadCount).choose();
+  }
+
+  private enqueueAutoReadProcessing(): Promise<void> {
+    const run = this.autoReadProcessing.then(async () => {
+      const updates = KeywordAutoReadService.planUpdates(this.settings);
+      for (const update of updates) {
+        await this.updateArticle(
+          update.guid,
+          update.feedUrl,
+          update.changes,
+          false,
+        );
+      }
+      if (updates.length > 0) {
+        await this.flushPendingWrites();
+        await this.refreshDashboardViews();
+      }
+    });
+    this.autoReadProcessing = run.catch((error: unknown) => {
+      console.error(
+        "[RSS Dashboard] Failed to mark hidden items as read:",
+        error,
+      );
+    });
+    return this.autoReadProcessing;
   }
 
   public async getActiveDiscoverView(): Promise<DiscoverView | null> {
@@ -1030,6 +1131,23 @@ export default class RssDashboardPlugin extends Plugin {
     new ShortcutHelpModal(this.app, this.settings).open();
   }
 
+  private mountImportAnnouncer(): void {
+    const region = createLiveRegion(
+      this.app.workspace.rootSplit?.doc?.body ?? activeDocument.body,
+      "rss-dashboard-import-announcer",
+    );
+    this.register(() => region.el.remove());
+    this.registerEvent(
+      (
+        this.app.workspace as unknown as {
+          on: (name: string, callback: (message: string) => void) => unknown;
+        }
+      ).on(IMPORT_ANNOUNCEMENT_EVENT, (message: string) => {
+        region.announce(message);
+      }) as never,
+    );
+  }
+
   async onload() {
     const adapter = this.app.vault.adapter as unknown as VaultAdapterPathAccess;
     if (typeof adapter.getBasePath === "function") {
@@ -1038,6 +1156,7 @@ export default class RssDashboardPlugin extends Plugin {
       this.vaultAbsolutePath = adapter.getFullPath(".");
     }
 
+    this.mountImportAnnouncer();
     await this.loadSettings();
     this.tagChipRadiusSync = new TagChipRadiusSync({
       workspace: this.app.workspace,
@@ -1112,7 +1231,28 @@ export default class RssDashboardPlugin extends Plugin {
     );
     this.app.workspace.onLayoutReady(() => {
       this.maybeShowWhatsNewForActiveDashboard();
+      void this.finishCarriedOverPodcastDeletions().catch((error: unknown) => {
+        console.error(
+          "[RSS Dashboard] Could not finish carried-over podcast deletions:",
+          error,
+        );
+      });
     });
+  }
+
+  /**
+   * Finishes the queue a previous session left, then expires what grew old
+   * while Obsidian was closed (#1915). The order is the point: the trash
+   * forgets a file's download time, so a path flushed here is no longer a
+   * retention candidate and only what genuinely remains gets aged. A trash that
+   * fails still leaves the rule to run, because the two are independent.
+   */
+  private async finishCarriedOverPodcastDeletions(): Promise<void> {
+    try {
+      await this.podcastDownloadService.flushPendingDeletions();
+    } finally {
+      this.podcastDownloadRetention.sweep();
+    }
   }
 
   private registerProtocolHandler(): void {
@@ -1165,6 +1305,7 @@ export default class RssDashboardPlugin extends Plugin {
                 item,
               );
             },
+            podcastDownloadService: this.podcastDownloadService,
           },
         ),
     );
@@ -1658,7 +1799,15 @@ export default class RssDashboardPlugin extends Plugin {
     selectedFeeds?: Feed[],
     intent?: FeedRefreshIntent,
   ): Promise<void> {
-    return this.feedRefreshRunner.refreshFeeds(selectedFeeds, intent);
+    return this.runRefreshAndAutoRead(selectedFeeds, intent);
+  }
+
+  private async runRefreshAndAutoRead(
+    selectedFeeds?: Feed[],
+    intent?: FeedRefreshIntent,
+  ): Promise<void> {
+    await this.feedRefreshRunner.refreshFeeds(selectedFeeds, intent);
+    await this.enqueueAutoReadProcessing();
   }
 
   refreshFailedFeeds(): Promise<void> {
@@ -1673,8 +1822,9 @@ export default class RssDashboardPlugin extends Plugin {
     return this.feedSubscriptionService.applyFeedLimitsToAllFeeds();
   }
 
-  refreshSelectedFeed(feed: Feed): Promise<void> {
-    return this.feedRefreshRunner.refreshSelectedFeed(feed);
+  async refreshSelectedFeed(feed: Feed): Promise<void> {
+    await this.feedRefreshRunner.refreshSelectedFeed(feed);
+    await this.enqueueAutoReadProcessing();
   }
 
   refreshFeedsInFolder(folderPath: string): Promise<void> {
@@ -1996,11 +2146,15 @@ export default class RssDashboardPlugin extends Plugin {
    * @returns {void}
    */
   private showExportNotice(result: ExportBlobResult, filename: string): void {
+    if (typeof result === "object") {
+      new Notice(`Saved the export in your vault: ${result.savedPath}`, 10000);
+      return;
+    }
     if (result === "downloaded") {
       new Notice(`Downloading ${filename}`);
       return;
     }
-    if (result === "shared" || result === "opened") {
+    if (result === "shared") {
       new Notice(`Opened save menu for ${filename}`);
       return;
     }
@@ -2437,7 +2591,7 @@ export default class RssDashboardPlugin extends Plugin {
 
   // ✅ FolderService extracted — all 865 tests passing
 
-  addFeed(
+  async addFeed(
     title: string,
     url: string,
     folder: string,
@@ -2455,7 +2609,7 @@ export default class RssDashboardPlugin extends Plugin {
       globalOperation?: boolean;
     },
   ): Promise<boolean> {
-    return this.feedSubscriptionService.addFeed(
+    const added = await this.feedSubscriptionService.addFeed(
       title,
       url,
       folder,
@@ -2468,6 +2622,8 @@ export default class RssDashboardPlugin extends Plugin {
       customTags,
       options,
     );
+    if (added) await this.enqueueAutoReadProcessing();
+    return added;
   }
 
   addSubfolder(parentFolderName: string, subfolderName: string): Promise<void> {
@@ -2491,8 +2647,9 @@ export default class RssDashboardPlugin extends Plugin {
     );
   }
 
-  loadSettings(): Promise<void> {
-    return this.settingsStore.loadSettings();
+  async loadSettings(): Promise<void> {
+    await this.settingsStore.loadSettings();
+    await this.enqueueAutoReadProcessing();
   }
 
   onExternalSettingsChange(): Promise<void> {
@@ -2705,7 +2862,10 @@ export default class RssDashboardPlugin extends Plugin {
     this.versionStatusBar = null;
     this.autoRefreshScheduler?.stop();
     const flushBackups = async (): Promise<void> => {
-      await this.flushPendingWrites();
+      await Promise.all([
+        this.flushPendingWrites(),
+        this.podcastDownloadService.flushPendingDeletions(),
+      ]);
       await this.autoBackupCoordinator.flushOnUnload();
     };
 
@@ -2716,10 +2876,10 @@ export default class RssDashboardPlugin extends Plugin {
 
     this.cancelPendingStartupRefresh(true);
 
-    // Obsidian does not await onunload. Request the final stale snapshot on a
-    // best-effort basis after any pending progress persistence completes.
+    // Obsidian does not await onunload. Flush state, pending audio deletion and
+    // the final backup on a best-effort basis.
     void flushBackups().catch((e: unknown) => {
-      console.error("[RSS Dashboard] Backup on unload failed:", e);
+      console.error("[RSS Dashboard] Unload cleanup failed:", e);
     });
   }
 

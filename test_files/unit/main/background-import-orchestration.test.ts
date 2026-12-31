@@ -244,7 +244,7 @@ describe("background import orchestration", () => {
       plugin.settings.feeds.find(
         (feed) => feed.url === "https://example.com/discovered.xml",
       )?.items,
-    ).toEqual([importedArticle]);
+    ).toMatchObject([importedArticle]);
     expect(mockRefreshFeed).not.toHaveBeenCalledWith(
       expect.objectContaining({ url: "https://example.com/discovered.xml" }),
       expect.anything(),

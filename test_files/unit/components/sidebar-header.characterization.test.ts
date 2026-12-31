@@ -170,8 +170,25 @@ describe("Sidebar header (characterization)", () => {
 
   const iconRow = (root: ParentNode = container): HTMLElement =>
     root.querySelector(".rss-dashboard-header-icon-row") as HTMLElement;
+  const accessibleName = (el: HTMLElement): string => {
+    const labelledBy = el.getAttribute("aria-labelledby");
+    if (labelledBy) {
+      return labelledBy
+        .split(/\s+/)
+        .map(
+          (id) =>
+            el.querySelector<HTMLElement>(`#${id}`)?.textContent ??
+            document.getElementById(id)?.textContent ??
+            "",
+        )
+        .join(" ");
+    }
+    return el.getAttribute("aria-label") ?? "?";
+  };
   const byLabel = (label: string, root: ParentNode = container): HTMLElement =>
-    iconRow(root).querySelector(`[aria-label="${label}"]`) as HTMLElement;
+    Array.from(iconRow(root).querySelectorAll<HTMLElement>("button")).find(
+      (el) => accessibleName(el) === label,
+    ) as HTMLElement;
   const button = (id: string): HTMLElement => byLabel(LABEL_FOR_ID[id] ?? id);
 
   /** One entry per child of the icon row: the aria-label, or "divider". */
@@ -179,7 +196,7 @@ describe("Sidebar header (characterization)", () => {
     Array.from(iconRow(root).children).map((el) =>
       el.classList.contains("rss-nav-divider")
         ? "divider"
-        : (el.getAttribute("aria-label") ?? "?"),
+        : accessibleName(el as HTMLElement),
     );
 
   const iconOf = (el: HTMLElement): string | null => lucideIconId(el);
@@ -299,6 +316,37 @@ describe("Sidebar header (characterization)", () => {
       expect(wrapper.firstElementChild?.className).toBe(
         "rss-dashboard-header-icon-row",
       );
+    });
+
+    it("keeps the Manage feeds name while describing OPML import in its desktop tooltip", () => {
+      build();
+      sidebar.render();
+
+      const manageFeeds = button("manageFeeds");
+      const description =
+        "Opens feed management, including OPML/XML import and export.";
+
+      expect(accessibleName(manageFeeds)).toBe("Manage feeds");
+      expect(manageFeeds.getAttribute("aria-description")).toBe(description);
+      expect(manageFeeds.getAttribute("aria-label")).toBe(description);
+    });
+
+    it("keeps repeated Manage feeds buttons uniquely named", () => {
+      settings.display.iconOrder = ["manageFeeds", "manageFeeds"];
+      build();
+      sidebar.render();
+
+      const buttons = iconRow().querySelectorAll<HTMLElement>("button");
+      const labels = Array.from(buttons).map((el) =>
+        el.getAttribute("aria-labelledby"),
+      );
+
+      expect(labels).toHaveLength(2);
+      expect(new Set(labels).size).toBe(2);
+      expect(Array.from(buttons).map(accessibleName)).toEqual([
+        "Manage feeds",
+        "Manage feeds",
+      ]);
     });
 
     it("appends the header to the parent it is given", () => {

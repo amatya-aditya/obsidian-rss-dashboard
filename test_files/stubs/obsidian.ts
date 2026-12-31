@@ -1387,7 +1387,7 @@ export class MockDataVault {
       fn: callback,
       off: () => entries.delete(entry),
     };
-    return ref as unknown as ObsidianApi.EventRef;
+    return ref;
   }
 
   offref(ref: ObsidianApi.EventRef): void {
@@ -2017,6 +2017,7 @@ class ItemViewStub extends ComponentStub {
 // Menu extends Component in the API typings.
 class MenuStub extends ComponentStub {
   static lastItems: MenuItemStub[] = [];
+  private onHideCallback?: () => void;
 
   constructor() {
     super();
@@ -2034,7 +2035,11 @@ class MenuStub extends ComponentStub {
   }
   showAtPosition(): void {}
   showAtMouseEvent(_event: MouseEvent): void {}
+  onHide(callback: () => void): void {
+    this.onHideCallback = callback;
+  }
   hide(): this {
+    this.onHideCallback?.();
     return this;
   }
   close(): void {}
@@ -3009,6 +3014,7 @@ export const MarkdownRenderer =
 export type TFile = ObsidianApi.TFile;
 export const TFile = TFileStub as unknown as typeof ObsidianApi.TFile;
 export type TFolder = ObsidianApi.TFolder;
+export type TAbstractFile = ObsidianApi.TAbstractFile;
 export const TFolder = TFolderStub as unknown as typeof ObsidianApi.TFolder;
 export type App = ObsidianApi.App;
 /** Tests get the real `App` type plus the stub's mock helpers (`app.vault` etc.). */

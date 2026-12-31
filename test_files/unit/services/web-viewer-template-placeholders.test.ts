@@ -116,6 +116,32 @@ describe("web viewer saves with the templates it already filled", () => {
     expect(note).toBe('---\ntitle: Say "hi"\n---\n\nFeed blurb');
   });
 
+  it("escapes quotes in a quoted note-template property but not the body (#2117)", async () => {
+    const note = await save(
+      createItem(),
+      '---\ntitle: "{{title}}"\nsummary: "{{summary}}"\n---\n# {{title}}\n\n{{content}}',
+      false,
+      { addSavedTag: false },
+    );
+
+    expect(note).toBe(
+      '---\ntitle: "Say \\"hi\\""\nsummary: "Sum \\"s\\""\n---\n# Say "hi"\n\nFeed blurb',
+    );
+  });
+
+  it("escapes {{content}} and {{date:FORMAT}} inside a quoted note-template property (#2117)", async () => {
+    const note = await save(
+      createItem({ description: '<p>Blurb "q"</p>' }),
+      '---\nexcerpt: "{{content}}"\nseen: "{{date:[Say "]YYYY}}"\n---\n{{content}}',
+      false,
+      { addSavedTag: false },
+    );
+
+    expect(note).toBe(
+      '---\nexcerpt: "Blurb \\"q\\""\nseen: "Say \\"2024"\n---\nBlurb "q"',
+    );
+  });
+
   it("writes a note template that uses only the filled placeholders unchanged", async () => {
     const note = await save(
       createItem(),

@@ -128,8 +128,7 @@
   padding: 1px 4px;
   background-color: var(--background-modifier-hover);
   border-radius: var(--radius-s);
-  text-decoration: underline dotted;
-  text-underline-offset: 2px;
+  border-bottom: 1px dotted currentColor;
   overflow-wrap: anywhere;
 }
 
@@ -450,10 +449,7 @@
 @media (max-width: 1200px) {
   .rss-dashboard-settings-tab-content
     .setting-item-control
-    > .rss-input-clear-wrap:not(
-      :has(> input.rss-dashboard-settings-number-input),
-      :has(> input.rss-dashboard-color-hex-input)
-    ),
+    > .rss-input-clear-wrap:not(.rss-dashboard-settings-fixed-input-wrap),
   .rss-dashboard-settings-tab-content
     .setting-item-control
     > .rss-input-clear-fill {
@@ -495,10 +491,7 @@
 
   .rss-dashboard-modal
     .setting-item-control
-    > .rss-input-clear-wrap:not(
-      :has(> input.rss-dashboard-settings-number-input),
-      :has(> input.rss-dashboard-color-hex-input)
-    ) {
+    > .rss-input-clear-wrap:not(.rss-dashboard-settings-fixed-input-wrap) {
     display: flex;
     flex: 1 1 100%;
     width: 100%;
@@ -917,14 +910,14 @@
 }
 
 .rss-dashboard-settings-reviewed
-  .setting-item:has(> .setting-item-control > .checkbox-container:only-child) {
+  .setting-item.rss-dashboard-settings-checkbox-row {
   flex-direction: row;
   align-items: center;
   gap: 12px;
 }
 
 .rss-dashboard-settings-reviewed
-  .setting-item-control:has(> .checkbox-container:only-child) {
+  .setting-item-control.rss-dashboard-settings-checkbox-only {
   flex: 0 0 auto;
   width: auto;
   margin-inline-start: 0;
@@ -963,6 +956,22 @@
   width: 100%;
   min-width: 0;
   flex: 1 1 auto;
+}
+
+/* A free-text field sharing its control with a button: a text input scrolls its
+ * tail away instead of ellipsizing, so the field must never be the cramped half
+ * of the pair. While it shares a line with the button the 15rem basis keeps it
+ * wider than the folder paths the row ships with; once the two cannot fit, the
+ * button (already flex: 0 0 auto) wraps beneath and the field takes the
+ * control's full width. */
+.rss-dashboard-settings-reviewed
+  .rss-dashboard-settings-full-width
+  .setting-item-control
+  > input[type="text"] {
+  flex: 1 1 15rem;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .rss-dashboard-settings-reviewed
@@ -1158,14 +1167,14 @@
  * each other, on mouse and touch alike. */
 @container rss-dashboard-settings (max-width: 400px) {
   .rss-dashboard-settings-reviewed
-    .setting-item:has(> .setting-item-control > select) {
+    .setting-item.rss-dashboard-settings-select-row {
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
   }
 
   .rss-dashboard-settings-reviewed
-    .setting-item:has(> .setting-item-control > select)
+    .setting-item.rss-dashboard-settings-select-row
     .setting-item-control {
     width: 100%;
     max-width: 100%;
@@ -1182,14 +1191,14 @@
   }
 
   .rss-dashboard-settings-reviewed
-    .setting-item:has(> .setting-item-control > button:only-child) {
+    .setting-item.rss-dashboard-settings-button-row {
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
   }
 
   .rss-dashboard-settings-reviewed
-    .setting-item-control:has(> button:only-child) {
+    .setting-item-control.rss-dashboard-settings-button-only {
     width: 100%;
     max-width: 100%;
   }

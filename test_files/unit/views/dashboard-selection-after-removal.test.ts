@@ -50,6 +50,8 @@ type FixtureOptions = {
   starred?: boolean;
   /** Tags every article and filters the dashboard to this tag. */
   tagFilter?: string;
+  /** Overrides the active dashboard tag filters to cover multi-tag entry rules. */
+  tagFilters?: string[];
   /** Adds a second feed of two articles and collapses the named section. */
   collapsedSection?: "Feed" | "Feed Two";
 };
@@ -61,7 +63,8 @@ async function fixture(options: FixtureOptions = {}) {
   settings.articleFilter = { type: "none", value: null };
   settings.dashboardMultiFilters = {
     statusFilters: [],
-    tagFilters: options.tagFilter ? [options.tagFilter] : [],
+    tagFilters:
+      options.tagFilters ?? (options.tagFilter ? [options.tagFilter] : []),
     logic: "OR",
   };
   settings.allArticlesPageSize = 0;
@@ -225,6 +228,43 @@ describe.each(["list", "card", "feed"] as const)(
   },
 );
 
+describe("selected article tag removal eligibility", () => {
+  it("hides Select articles without exactly one active tag and matching results", async () => {
+    const noTag = await fixture();
+    noTag.view.containerEl
+      .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")
+      ?.click();
+    expect(
+      noTag.view.containerEl.querySelector(
+        ".rss-dashboard-select-articles-button",
+      ),
+    ).toBeNull();
+
+    const noResults = await fixture({ tagFilter: "RSS", read: true });
+    noResults.view.containerEl
+      .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")
+      ?.click();
+    expect(
+      noResults.view.containerEl.querySelector(
+        ".rss-dashboard-select-articles-button",
+      ),
+    ).toBeNull();
+
+    const multipleTags = await fixture({
+      tagFilter: "RSS",
+      tagFilters: ["RSS", "Research"],
+    });
+    multipleTags.view.containerEl
+      .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")
+      ?.click();
+    expect(
+      multipleTags.view.containerEl.querySelector(
+        ".rss-dashboard-select-articles-button",
+      ),
+    ).toBeNull();
+  });
+});
+
 describe("selection after removal, other filters and paths", () => {
   it("applies under the read filter when a card is marked unread", async () => {
     const f = await fixture({ folder: "read", read: true });
@@ -332,6 +372,173 @@ describe("selection after removal, other filters and paths", () => {
 
     expect(walk).not.toHaveBeenCalled();
   });
+});
+
+describe.each(["list", "card", "feed"] as const)(
+  "selected article tag removal in %s view",
+  (viewStyle) => {
+    it("removes the filtered tag from selected articles and restores it with Undo", async () => {
+      const f = await fixture({ viewStyle, tagFilter: "RSS", articleCount: 3 });
+      f.view.containerEl
+        .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")
+        ?.click();
+      const entry = f.view.containerEl.querySelector<HTMLButtonElement>(
+        ".rss-dashboard-select-articles-button",
+      );
+      expect(entry?.textContent).toBe("Select articles");
+      entry?.click();
+
+      const bar = f.view.containerEl.querySelector<HTMLElement>(
+        ".rss-dashboard-selection-bar",
+      );
+      expect(bar).not.toBeNull();
+      expect(
+        f.view.containerEl.querySelectorAll(
+          ".rss-dashboard-article-selection-checkbox",
+        ),
+      ).toHaveLength(3);
+
+      const firstCheckbox = f.control(
+        "a1",
+        ".rss-dashboard-article-selection-checkbox",
+      ) as HTMLInputElement;
+      firstCheckbox.click();
+      expect(
+        bar?.querySelector(".rss-dashboard-selection-count")?.textContent,
+      ).toBe("1 selected");
+      const remove = bar?.querySelector<HTMLButtonElement>(
+        ".rss-dashboard-selection-remove",
+      );
+      expect(remove?.disabled).toBe(false);
+      expect(remove?.textContent).toBe("Remove RSS tag from 1 articles");
+      remove?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(f.row("a1")).toBeNull();
+      expect(f.items[0]?.tags).toEqual([]);
+      expect(f.items[0]?.autoTagExceptions).toEqual(["RSS"]);
+      expect(f.items[1]?.tags).toEqual([{ name: "RSS", color: "#123456" }]);
+      expect(
+        document.querySelector<HTMLButtonElement>(
+          ".rss-dashboard-tag-removal-undo",
+        ),
+      ).not.toBeNull();
+
+      document
+        .querySelector<HTMLButtonElement>(".rss-dashboard-tag-removal-undo")
+        ?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(f.items[0]?.tags).toEqual([{ name: "RSS", color: "#123456" }]);
+      expect(f.items[0]?.autoTagExceptions).toEqual([]);
+      expect(f.items[0]?.read).toBe(false);
+      expect(f.row("a1")).not.toBeNull();
+    });
+
+    it("selects all loaded results, clears them, and shift-selects the visible range", async () => {
+      const f = await fixture({ viewStyle, tagFilter: "RSS", articleCount: 3 });
+      f.view.containerEl
+        .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")
+        ?.click();
+      f.view.containerEl
+        .querySelector<HTMLButtonElement>(
+          ".rss-dashboard-select-articles-button",
+        )
+        ?.click();
+      const bar = f.view.containerEl.querySelector<HTMLElement>(
+        ".rss-dashboard-selection-bar",
+      );
+      bar
+        ?.querySelector<HTMLButtonElement>(
+          ".rss-dashboard-selection-select-all",
+        )
+        ?.click();
+      expect(
+        bar?.querySelector(".rss-dashboard-selection-count")?.textContent,
+      ).toBe("3 selected");
+      expect(
+        Array.from(
+          f.view.containerEl.querySelectorAll<HTMLInputElement>(
+            ".rss-dashboard-article-selection-checkbox",
+          ),
+        ).every((checkbox) => checkbox.checked),
+      ).toBe(true);
+
+      bar
+        ?.querySelector<HTMLButtonElement>(".rss-dashboard-selection-clear")
+        ?.click();
+      expect(
+        bar?.querySelector(".rss-dashboard-selection-count")?.textContent,
+      ).toBe("0 selected");
+      const first = f.control(
+        "a3",
+        ".rss-dashboard-article-selection-checkbox",
+      ) as HTMLInputElement;
+      const last = f.control(
+        "a1",
+        ".rss-dashboard-article-selection-checkbox",
+      ) as HTMLInputElement;
+      first.click();
+      last.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, shiftKey: true }),
+      );
+      expect(
+        bar?.querySelector(".rss-dashboard-selection-count")?.textContent,
+      ).toBe("3 selected");
+
+      bar?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+      expect(
+        f.view.containerEl.querySelector(".rss-dashboard-selection-bar"),
+      ).toBeNull();
+      expect(
+        f.view.containerEl.querySelector(
+          ".rss-dashboard-article-selection-checkbox",
+        ),
+      ).toBeNull();
+    });
+  },
+);
+
+describe("article selection mode after layout changes", () => {
+  it.each([
+    ["view style", "handleToggleViewStyle", "card"],
+    ["grouping", "handleGroupChange", "feed"],
+  ] as const)(
+    "exits when the Dashboard %s changes",
+    async (_label, method, value) => {
+      const f = await fixture({ tagFilter: "RSS" });
+      f.view.containerEl
+        .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")
+        ?.click();
+      f.view.containerEl
+        .querySelector<HTMLButtonElement>(
+          ".rss-dashboard-select-articles-button",
+        )
+        ?.click();
+
+      expect(
+        f.view.containerEl.querySelector(".rss-dashboard-selection-bar"),
+      ).not.toBeNull();
+
+      const layoutChange = (
+        f.seams as unknown as Record<string, (next: string) => void>
+      )[method];
+      layoutChange.call(f.view, value);
+      await Promise.resolve();
+
+      expect(
+        f.view.containerEl.querySelector(".rss-dashboard-selection-bar"),
+      ).toBeNull();
+      expect(
+        f.view.containerEl.querySelector(
+          ".rss-dashboard-article-selection-checkbox",
+        ),
+      ).toBeNull();
+    },
+  );
 });
 
 describe("mark read and next", () => {

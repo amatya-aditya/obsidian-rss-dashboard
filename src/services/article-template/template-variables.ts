@@ -48,8 +48,46 @@ export const TEMPLATE_VARIABLES: Readonly<
   Record<TemplateVariableName, TemplateVariable>
 > = VARIABLES;
 
-/** A leading `---` block, the frontmatter a saved template may open with. */
-const LEADING_FRONTMATTER = /^\s*---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/;
+/** A leading `---` frontmatter block, the frontmatter a saved template may open with. */
+const FRONTMATTER_OPEN = /^\s*---[ \t]*\r?\n/;
+
+/** The bounds of a template's leading `---` frontmatter block. */
+export interface LeadingFrontmatterRange {
+  /** First character of the block's content, after its opening line. */
+  readonly start: number;
+  /** First character of the closing `---` line. */
+  readonly end: number;
+  /** First character after the closing line, where the template body begins. */
+  readonly bodyStart: number;
+}
+
+/**
+ * The leading `---` frontmatter block's bounds, or null when the template does
+ * not open with a closed block.
+ */
+export function leadingFrontmatterRange(
+  template: string,
+): LeadingFrontmatterRange | null {
+  const open = FRONTMATTER_OPEN.exec(template);
+  if (!open) return null;
+  const start = open[0].length;
+  let lineStart = start;
+  while (lineStart <= template.length) {
+    const lineEnd = template.indexOf("\n", lineStart);
+    const endOfLine = lineEnd === -1 ? template.length : lineEnd;
+    const line = template.slice(lineStart, endOfLine).replace(/\r$/, "");
+    if (/^---[ \t]*$/.test(line)) {
+      return {
+        start,
+        end: lineStart,
+        bodyStart: lineEnd === -1 ? template.length : lineEnd + 1,
+      };
+    }
+    if (lineEnd === -1) break;
+    lineStart = lineEnd + 1;
+  }
+  return null;
+}
 
 /**
  * Whether a template puts `{{image}}` in the note body, rather than only in a
@@ -57,6 +95,7 @@ const LEADING_FRONTMATTER = /^\s*---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/;
  * goes, so the saver does not also lead `{{content}}` with a hero of its own.
  */
 export function templatePlacesImage(template: string): boolean {
-  const body = template.replace(LEADING_FRONTMATTER, "");
+  const frontmatter = leadingFrontmatterRange(template);
+  const body = frontmatter ? template.slice(frontmatter.bodyStart) : template;
   return body.search(TEMPLATE_VARIABLES.image.placeholder) !== -1;
 }
