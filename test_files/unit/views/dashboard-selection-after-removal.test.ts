@@ -442,7 +442,9 @@ describe.each(["list", "card", "feed"] as const)(
         ".rss-dashboard-selection-remove",
       );
       expect(remove?.disabled).toBe(false);
-      expect(remove?.textContent).toBe("Remove RSS tag from 1 articles");
+      expect(remove?.getAttribute("aria-label")).toBe(
+        "Remove tag RSS from 1 article",
+      );
       remove?.click();
       await Promise.resolve();
       await Promise.resolve();
@@ -776,7 +778,9 @@ describe("deleting articles (#2407)", () => {
     for (const guid of ["a1", "a3"]) {
       f.control(guid, ".rss-dashboard-article-selection-checkbox").click();
     }
-    expect(deleteButton()?.textContent).toBe("Delete 2 articles");
+    expect(deleteButton()?.getAttribute("aria-label")).toBe(
+      "Delete 2 articles",
+    );
     f.view.actionDeleteArticle();
 
     expect(listed(f)).toEqual(["a2", "a4"]);
@@ -796,17 +800,25 @@ describe("deleting articles (#2407)", () => {
       ?.click();
     const click = (text: string) => button(f.view.containerEl, text)?.click();
     const label = () =>
-      f.view.containerEl.querySelector(".rss-dashboard-selection-delete")
-        ?.textContent;
+      f.view.containerEl
+        .querySelector(".rss-dashboard-selection-delete")
+        ?.getAttribute("aria-label");
+    const titleBarHidden = () =>
+      f.view.containerEl.querySelector(
+        ".rss-dashboard-selecting-articles .rss-dashboard-articles-header",
+      ) !== null;
+    expect(titleBarHidden()).toBe(true);
 
-    click("Select page");
+    click("Page (2)");
     expect(label()).toBe("Delete 2 articles");
-    click("Select all pages");
+    click("All (5)");
     expect(label()).toBe("Delete 5 articles");
-    click("Unselect all");
-    click("Select page");
+    click("None");
+    expect(label()).toBe("Delete 0 articles");
+    click("Page (2)");
     f.view.actionDeleteArticle();
     expect(listed(f)).toEqual(["a1", "a2", "a3"]);
+    await vi.waitFor(() => expect(titleBarHidden()).toBe(false), LATER);
   });
 
   it("moves the next page's first article up without a full redraw", async () => {

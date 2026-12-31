@@ -37,6 +37,60 @@
   min-height: 32px;
 }
 
+.rss-dashboard-content .rss-dashboard-selection-bar {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.rss-dashboard-selection-actions,
+.rss-dashboard-selection-scopes {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rss-dashboard-selection-actions {
+  flex-wrap: wrap;
+}
+
+.rss-dashboard-selection-bar button.rss-dashboard-selection-cancel {
+  min-width: 32px;
+}
+
+.rss-dashboard-selection-delete > span {
+  display: inline-flex;
+}
+
+.rss-dashboard-selection-scopes-label {
+  color: var(--text-muted);
+}
+
+.rss-dashboard-selection-scopes-group {
+  display: flex;
+  flex: 1;
+  max-width: 420px;
+  padding: 2px;
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+}
+
+.rss-dashboard-selection-scopes-group button {
+  flex: 1;
+  background: transparent;
+  box-shadow: none;
+}
+
+@media (hover: hover) {
+  .rss-dashboard-selection-scopes-group button:hover {
+    background: var(--background-modifier-hover);
+  }
+}
+
+.rss-dashboard-articles-top.rss-dashboard-selecting-articles
+  .rss-dashboard-articles-header {
+  display: none;
+}
+
 .rss-dashboard-articles.rss-dashboard-selecting-articles
   .rss-dashboard-action-toolbar,
 .rss-dashboard-articles.rss-dashboard-selecting-articles

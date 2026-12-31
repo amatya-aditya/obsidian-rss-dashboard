@@ -338,6 +338,7 @@ export class RssDashboardView extends ItemView {
   private articleSelectionCountEl: HTMLElement | null = null;
   private articleSelectionRemoveButton: HTMLButtonElement | null = null;
   private articleSelectionDeleteButton: HTMLButtonElement | null = null;
+  private articleSelectionClearButton: HTMLButtonElement | null = null;
   private pendingTagRemovalUndo: {
     tagName: string;
     articles: TagRemovalUndoItem[];
@@ -2120,6 +2121,11 @@ export class RssDashboardView extends ItemView {
   ): void {
     const pinned = getPinnedTop(articlesContainer);
     if (!pinned) return;
+    // The select bar stands in for the title bar.
+    pinned.classList.toggle(
+      "rss-dashboard-selecting-articles",
+      this.articleSelectionMode,
+    );
     let notices = pinned.querySelector<HTMLElement>(
       ":scope > .rss-dashboard-articles-notices",
     );
@@ -2685,66 +2691,41 @@ export class RssDashboardView extends ItemView {
         tabindex: "-1",
       },
     });
-    const status = bar.createSpan({
-      cls: "rss-dashboard-selection-count",
-      attr: { "aria-live": "polite", role: "status" },
+    const actions = bar.createDiv({ cls: "rss-dashboard-selection-actions" });
+    const cancelButton = actions.createEl("button", {
+      cls: "rss-dashboard-selection-cancel clickable-icon",
+      attr: { type: "button", "aria-label": "Cancel" },
     });
-    this.articleSelectionCountEl = status;
-    const cancelButton = bar.createEl("button", {
-      cls: "rss-dashboard-selection-cancel",
-      attr: { type: "button" },
-      text: "Cancel",
-    });
+    setIcon(cancelButton, "x");
     cancelButton.addEventListener("click", () =>
       this.cancelArticleSelection(true),
     );
-    const selectPageButton = bar.createEl("button", {
-      cls: "rss-dashboard-selection-select-page",
-      attr: { type: "button" },
-      text: "Select page",
-    });
-    selectPageButton.addEventListener("click", () =>
-      this.addToArticleSelection(
-        this.getCurrentPageResults(this.getFilteredArticles()).articlesForPage,
-      ),
-    );
-    const selectAllButton = bar.createEl("button", {
-      cls: "rss-dashboard-selection-select-all",
-      attr: { type: "button" },
-      text: "Select all pages",
-    });
-    selectAllButton.addEventListener("click", () =>
-      this.addToArticleSelection(this.getFilteredArticles()),
-    );
-    const clearButton = bar.createEl("button", {
-      cls: "rss-dashboard-selection-clear",
-      attr: { type: "button" },
-      text: "Unselect all",
-    });
-    clearButton.addEventListener("click", () => {
-      this.selectedArticleKeys.clear();
-      this.lastShiftSelectedArticleKey = null;
-      this.articleList?.refreshArticleSelectionControls();
-      this.updateArticleSelectionBar();
+    this.articleSelectionCountEl = actions.createSpan({
+      cls: "rss-dashboard-selection-count",
+      attr: { "aria-live": "polite", role: "status" },
     });
     if (tagName) {
-      this.articleSelectionRemoveButton = bar.createEl("button", {
+      this.articleSelectionRemoveButton = actions.createEl("button", {
         cls: "rss-dashboard-selection-remove",
         attr: { type: "button" },
+        text: "Remove tag",
       });
       this.articleSelectionRemoveButton.addEventListener("click", () => {
         void this.removeSelectedArticleTag(tagName);
       });
     }
     if (this.plugin.articleDeletion?.canDelete()) {
-      this.articleSelectionDeleteButton = bar.createEl("button", {
+      this.articleSelectionDeleteButton = actions.createEl("button", {
         cls: "rss-dashboard-selection-delete mod-warning",
         attr: { type: "button" },
       });
+      setIcon(this.articleSelectionDeleteButton.createSpan(), "trash-2");
+      this.articleSelectionDeleteButton.createSpan({ text: "Delete" });
       this.articleSelectionDeleteButton.addEventListener("click", () =>
         this.deleteSelectedArticles(),
       );
     }
+    this.renderArticleSelectionScopes(bar);
     this.updateArticleSelectionBar();
     container.addEventListener("keydown", (event: KeyboardEvent) => {
       if (event.key !== "Escape" || !this.articleSelectionMode) return;
@@ -2754,11 +2735,54 @@ export class RssDashboardView extends ItemView {
     });
   }
 
+  /** The Page, All and None buttons under the count. */
+  private renderArticleSelectionScopes(bar: HTMLElement): void {
+    const row = bar.createDiv({ cls: "rss-dashboard-selection-scopes" });
+    row.createSpan({
+      cls: "rss-dashboard-selection-scopes-label",
+      attr: { "aria-hidden": "true" },
+      text: "Select",
+    });
+    const group = row.createDiv({
+      cls: "rss-dashboard-selection-scopes-group",
+    });
+    const addScope = (cls: string, text: string, onClick: () => void) => {
+      const button = group.createEl("button", {
+        cls: `rss-dashboard-selection-${cls}`,
+        attr: { type: "button", "aria-label": `Select ${text.toLowerCase()}` },
+        text,
+      });
+      button.addEventListener("click", onClick);
+      return button;
+    };
+    const pageArticles = () =>
+      this.getCurrentPageResults(
+        this.getFilteredArticles(),
+      ).articlesForPage.filter((article) =>
+        this.articleMatchesAppliedSearch(article),
+      );
+    addScope(
+      "select-page",
+      `Page (${pageArticles().length.toLocaleString()})`,
+      () => this.addToArticleSelection(pageArticles()),
+    );
+    addScope(
+      "select-all",
+      `All (${this.getSelectableLoadedArticles().length.toLocaleString()})`,
+      () => this.addToArticleSelection(this.getSelectableLoadedArticles()),
+    );
+    this.articleSelectionClearButton = addScope("clear", "None", () => {
+      this.selectedArticleKeys.clear();
+      this.lastShiftSelectedArticleKey = null;
+      this.articleList?.refreshArticleSelectionControls();
+      this.updateArticleSelectionBar();
+    });
+  }
+
   /** Articles selected on another page stay selected. */
   private addToArticleSelection(articles: readonly FeedItem[]): void {
     for (const article of articles) {
-      if (this.articleMatchesAppliedSearch(article))
-        this.selectedArticleKeys.add(this.articleSelectionKey(article));
+      this.selectedArticleKeys.add(this.articleSelectionKey(article));
     }
     this.articleList?.refreshArticleSelectionControls();
     this.updateArticleSelectionBar();
@@ -2766,17 +2790,27 @@ export class RssDashboardView extends ItemView {
 
   private updateArticleSelectionBar(): void {
     const count = this.selectedArticleKeys.size;
-    const tagName = this.getEligibleSelectionTag() ?? "tag";
+    const articles = `${count} article${count === 1 ? "" : "s"}`;
+    const tagName = this.getEligibleSelectionTag();
     if (this.articleSelectionCountEl) {
       this.articleSelectionCountEl.textContent = `${count} selected`;
     }
     if (this.articleSelectionRemoveButton) {
-      this.articleSelectionRemoveButton.textContent = `Remove ${tagName} tag from ${count} articles`;
+      this.articleSelectionRemoveButton.setAttribute(
+        "aria-label",
+        `Remove tag ${tagName ? `${tagName} ` : ""}from ${articles}`,
+      );
       this.articleSelectionRemoveButton.disabled = count === 0;
     }
     if (this.articleSelectionDeleteButton) {
-      this.articleSelectionDeleteButton.textContent = `Delete ${count} article${count === 1 ? "" : "s"}`;
+      this.articleSelectionDeleteButton.setAttribute(
+        "aria-label",
+        `Delete ${articles}`,
+      );
       this.articleSelectionDeleteButton.disabled = count === 0;
+    }
+    if (this.articleSelectionClearButton) {
+      this.articleSelectionClearButton.disabled = count === 0;
     }
   }
 
@@ -2787,6 +2821,7 @@ export class RssDashboardView extends ItemView {
     this.articleSelectionCountEl = null;
     this.articleSelectionRemoveButton = null;
     this.articleSelectionDeleteButton = null;
+    this.articleSelectionClearButton = null;
   }
 
   private cancelArticleSelection(focusMenu: boolean): void {
