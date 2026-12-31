@@ -54,7 +54,6 @@ interface TestableBackgroundImportService {
   backgroundImportSignal: AbortSignal | null;
   importStatusBarItem: HTMLElement | null;
   ownsGlobalOperation: boolean;
-  backgroundImportSignal: AbortSignal | null;
 }
 
 // Minimal mock interface for feedParser at test boundary
