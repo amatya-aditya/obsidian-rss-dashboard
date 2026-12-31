@@ -37,6 +37,7 @@ import {
   renderScanIntervalSetting,
   type AddFeedOptionsState,
 } from "./add-feed-options-section";
+import { getDefaultItemLimit } from "../../utils/mobile-settings";
 
 /** Typed payload emitted by AddFeedModal when the user confirms adding a feed. */
 export interface AddFeedRequest {
@@ -111,7 +112,9 @@ export class AddFeedModal extends AccessibleModal {
     this.folder = this.defaultFolder;
     this.autoDeleteDuration =
       this.plugin?.settings?.defaultAutoDeleteDuration ?? 30;
-    this.maxItemsLimit = this.plugin?.settings?.maxItems ?? 50;
+    this.maxItemsLimit = this.plugin?.settings
+      ? getDefaultItemLimit(this.plugin.settings)
+      : 50;
     this.feedKeywordRules = {
       overrideGlobalRules: false,
       includeLogic: "AND",

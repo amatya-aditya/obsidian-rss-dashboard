@@ -8,6 +8,7 @@
  * Each test covers a targeted scenario without any service code existing yet.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Platform } from "obsidian";
 import {
   DEFAULT_SETTINGS,
   type Feed,
@@ -171,6 +172,27 @@ describe("BackgroundImportService", () => {
       });
 
       expect(placeholder.maxItemsLimit).toBe(75);
+    });
+
+    it("gives a feed the phone's item limit (#2287)", () => {
+      const wasMobile = Platform.isMobile;
+      Platform.isMobile = true;
+      try {
+        const service = new BackgroundImportService(
+          makeDeps({ maxItems: 200 }),
+        );
+
+        const placeholder = (
+          service as unknown as TestableBackgroundImportService
+        ).createPlaceholderFeed({
+          title: "No Limit",
+          url: "https://example.com/feed.xml",
+        });
+
+        expect(placeholder.maxItemsLimit).toBe(50);
+      } finally {
+        Platform.isMobile = wasMobile;
+      }
     });
 
     it("preserves an explicit Off scanInterval sentinel from the candidate", async () => {
