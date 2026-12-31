@@ -594,7 +594,7 @@ export class FeedRefreshRunner {
         this.options.announce(refreshStoppedMessage());
       }
     } finally {
-      await this.feedOperationTracker.end();
+      await this.feedOperationTracker.end(cancelSignal);
     }
   }
 

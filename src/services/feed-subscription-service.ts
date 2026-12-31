@@ -211,7 +211,7 @@ export class FeedSubscriptionService {
         return false;
       } finally {
         if (operationSignal) {
-          await this.feedOperationTracker.end();
+          await this.feedOperationTracker.end(operationSignal);
         }
       }
     } catch (error) {

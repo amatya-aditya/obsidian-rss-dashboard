@@ -463,7 +463,7 @@ export default class RssDashboardPlugin extends Plugin {
       },
       updateGlobalOperationProgress: (completed, total) =>
         this.feedOperationTracker.updateProgress(completed, total),
-      endGlobalOperation: () => this.feedOperationTracker.end(),
+      endGlobalOperation: (signal) => this.feedOperationTracker.end(signal),
       isGlobalOperationCancelled: () => this.feedOperationTracker.isCancelled,
       onFeedImported: (feed) => this.previewImageCache.warmFeed(feed),
       onImportQueueDrained: (summary) => {

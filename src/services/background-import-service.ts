@@ -77,7 +77,7 @@ export interface BackgroundImportServiceDeps {
   addStatusBarItem: () => HTMLElement;
   beginGlobalOperation?: (total: number) => AbortSignal | null;
   updateGlobalOperationProgress?: (completed: number, total: number) => void;
-  endGlobalOperation?: () => Promise<void>;
+  endGlobalOperation?: (signal: AbortSignal) => Promise<void>;
   isGlobalOperationCancelled?: () => boolean;
   onFeedImported?: (feed: Feed) => void;
   onImportQueueDrained?: (summary: ImportBatchSummary) => void;
@@ -107,7 +107,7 @@ export class BackgroundImportService {
     completed: number,
     total: number,
   ) => void;
-  private readonly endGlobalOperation?: () => Promise<void>;
+  private readonly endGlobalOperation?: (signal: AbortSignal) => Promise<void>;
   private readonly isGlobalOperationCancelled?: () => boolean;
   private readonly onFeedImported?: (feed: Feed) => void;
   private readonly onImportQueueDrained?: (summary: ImportBatchSummary) => void;
@@ -335,12 +335,20 @@ export class BackgroundImportService {
     };
   }
 
+  /**
+   * Gives up the global operation this service started, before ending it, so
+   * one started while it ends stays owned.
+   */
+  private takeOwnedOperation(): AbortSignal | null {
+    if (!this.ownsGlobalOperation) return null;
+    this.ownsGlobalOperation = false;
+    return this.backgroundImportSignal;
+  }
+
   private async cleanupGlobalOperationOnError(): Promise<void> {
-    if (this.ownsGlobalOperation && this.endGlobalOperation) {
-      this.ownsGlobalOperation = false;
-      this.backgroundImportSignal = null;
-      await this.endGlobalOperation();
-    }
+    const signal = this.takeOwnedOperation();
+    this.backgroundImportSignal = null;
+    if (signal) await this.endGlobalOperation?.(signal);
   }
 
   private async processCandidates(
@@ -522,12 +530,9 @@ export class BackgroundImportService {
       this.backgroundImportTimedOutCount = 0;
       this.backgroundImportLastError = undefined;
       this.backgroundImportInFlightUrls.clear();
+      const ownedSignal = this.takeOwnedOperation();
       this.backgroundImportSignal = null;
-
-      if (this.ownsGlobalOperation && this.endGlobalOperation) {
-        await this.endGlobalOperation();
-      }
-      this.ownsGlobalOperation = false;
+      if (ownedSignal) await this.endGlobalOperation?.(ownedSignal);
 
       if (this.backgroundImportQueue.length === 0) {
         this.backgroundImportPersistMode = null;

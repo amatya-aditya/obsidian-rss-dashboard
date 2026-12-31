@@ -109,11 +109,17 @@ export class FeedOperationTracker {
     return this.globalRefreshAbortController.signal;
   }
 
-  public async end(): Promise<void> {
-    if (this.activeOperationAbortController) {
-      this.activeOperationControllers.delete(
-        this.activeOperationAbortController,
-      );
+  /** Ends the operation that `signal` belongs to, and no other. */
+  public async end(signal: AbortSignal): Promise<void> {
+    for (const controller of this.activeOperationControllers) {
+      if (controller.signal === signal) {
+        this.activeOperationControllers.delete(controller);
+      }
+    }
+    // A newer operation may hold the lock since `markIdle` released it.
+    if (this.activeOperationAbortController?.signal !== signal) {
+      this.resolveIdleWaiters();
+      return;
     }
     this.options.activeRefreshState.clear();
     this.isMultiFeedRefreshRunning = false;
