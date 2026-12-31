@@ -13,12 +13,18 @@ export interface RecentlyDeletedSource {
   restore: (article: RecentlyDeletedArticle) => boolean;
 }
 
+function describeCount(total: number, found: number): string {
+  const all = `${total.toLocaleString()} deleted article${total === 1 ? "" : "s"}`;
+  return found === total ? all : `${found.toLocaleString()} of ${all}`;
+}
+
 /** Lists the articles deleted on this device, each with a Restore button. */
 export class RecentlyDeletedModal extends AccessibleModal {
   private articles: RecentlyDeletedArticle[] = [];
   private query = "";
   private shownRows = ROWS_AT_ONCE;
   private listEl: HTMLElement | null = null;
+  private countEl: HTMLElement | null = null;
 
   constructor(
     app: App,
@@ -38,6 +44,7 @@ export class RecentlyDeletedModal extends AccessibleModal {
 
   onClose(): void {
     this.listEl = null;
+    this.countEl = null;
     this.contentEl.empty();
   }
 
@@ -60,6 +67,7 @@ export class RecentlyDeletedModal extends AccessibleModal {
         }),
       );
     }
+    this.countEl = this.contentEl.createEl("p", { attr: { role: "status" } });
     this.listEl = this.contentEl.createDiv({
       cls: "rss-dashboard-recently-deleted-list",
     });
@@ -73,12 +81,7 @@ export class RecentlyDeletedModal extends AccessibleModal {
     const found = this.articles.filter(({ item, feedTitle }) =>
       `${item.title}\n${feedTitle}`.toLowerCase().includes(this.query),
     );
-    if (found.length === 0) {
-      listEl.createEl("p", {
-        text: this.articles.length === 0 ? "Nothing here." : "No matches.",
-      });
-      return;
-    }
+    this.countEl?.setText(describeCount(this.articles.length, found.length));
     for (const article of found.slice(0, this.shownRows)) {
       this.renderRow(listEl, article);
     }

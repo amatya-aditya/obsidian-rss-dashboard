@@ -2698,20 +2698,24 @@ export class RssDashboardView extends ItemView {
     cancelButton.addEventListener("click", () =>
       this.cancelArticleSelection(true),
     );
+    const selectPageButton = bar.createEl("button", {
+      cls: "rss-dashboard-selection-select-page",
+      attr: { type: "button" },
+      text: "Select page",
+    });
+    selectPageButton.addEventListener("click", () =>
+      this.addToArticleSelection(
+        this.getCurrentPageResults(this.getFilteredArticles()).articlesForPage,
+      ),
+    );
     const selectAllButton = bar.createEl("button", {
       cls: "rss-dashboard-selection-select-all",
       attr: { type: "button" },
-      text: "Select all loaded",
+      text: "Select all pages",
     });
-    selectAllButton.addEventListener("click", () => {
-      this.selectedArticleKeys = new Set(
-        this.getSelectableLoadedArticles().map((article) =>
-          this.articleSelectionKey(article),
-        ),
-      );
-      this.articleList?.refreshArticleSelectionControls();
-      this.updateArticleSelectionBar();
-    });
+    selectAllButton.addEventListener("click", () =>
+      this.addToArticleSelection(this.getFilteredArticles()),
+    );
     const clearButton = bar.createEl("button", {
       cls: "rss-dashboard-selection-clear",
       attr: { type: "button" },
@@ -2748,6 +2752,16 @@ export class RssDashboardView extends ItemView {
       event.stopPropagation();
       this.cancelArticleSelection(true);
     });
+  }
+
+  /** Articles selected on another page stay selected. */
+  private addToArticleSelection(articles: readonly FeedItem[]): void {
+    for (const article of articles) {
+      if (this.articleMatchesAppliedSearch(article))
+        this.selectedArticleKeys.add(this.articleSelectionKey(article));
+    }
+    this.articleList?.refreshArticleSelectionControls();
+    this.updateArticleSelectionBar();
   }
 
   private updateArticleSelectionBar(): void {

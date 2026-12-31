@@ -45,6 +45,9 @@ describe("RecentlyDeletedModal (#2407)", () => {
       (button) => button.textContent === text,
     );
 
+  const count = () =>
+    modal.contentEl.querySelector("[role=status]")?.textContent;
+
   beforeEach(() => {
     document.body.empty();
   });
@@ -57,7 +60,9 @@ describe("RecentlyDeletedModal (#2407)", () => {
   it("restores one article and takes it off the list", async () => {
     const articles = [deleted("One"), deleted("Two")];
     const { restore } = await open(articles);
+    expect(count()).toBe("2 deleted articles");
     buttons("Restore")[1]?.click();
+    expect(count()).toBe("1 deleted article");
     expect(restore).toHaveBeenCalledWith(articles[1]);
     expect(buttons("Restore")).toHaveLength(1);
     expect(modal.contentEl.textContent).not.toContain("Two");
@@ -82,12 +87,13 @@ describe("RecentlyDeletedModal (#2407)", () => {
     if (!search) throw new Error("no search field");
     search.value = "news";
     search.dispatchEvent(new Event("input"));
+    expect(count()).toBe("1 of 2 deleted articles");
     expect(buttons("Restore")).toHaveLength(1);
     expect(modal.contentEl.textContent).toContain("One");
   });
 
   it("says when nothing was deleted", async () => {
     await open([]);
-    expect(modal.contentEl.textContent).toContain("Nothing here.");
+    expect(count()).toBe("0 deleted articles");
   });
 });

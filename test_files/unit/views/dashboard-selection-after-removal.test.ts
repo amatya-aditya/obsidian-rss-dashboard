@@ -784,6 +784,31 @@ describe("deleting articles (#2407)", () => {
     await vi.waitFor(() => expect(bar()).toBeNull(), LATER);
   });
 
+  it("selects the page, or all pages", async () => {
+    const f = await fixture({ canDelete: true, articleCount: 5 });
+    f.plugin.settings.unreadArticlesPageSize = 2;
+    f.view.refresh();
+    f.view.containerEl
+      .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")
+      ?.click();
+    f.view.containerEl
+      .querySelector<HTMLElement>(".rss-dashboard-select-articles-button")
+      ?.click();
+    const click = (text: string) => button(f.view.containerEl, text)?.click();
+    const label = () =>
+      f.view.containerEl.querySelector(".rss-dashboard-selection-delete")
+        ?.textContent;
+
+    click("Select page");
+    expect(label()).toBe("Delete 2 articles");
+    click("Select all pages");
+    expect(label()).toBe("Delete 5 articles");
+    click("Unselect all");
+    click("Select page");
+    f.view.actionDeleteArticle();
+    expect(listed(f)).toEqual(["a1", "a2", "a3"]);
+  });
+
   it("moves the next page's first article up without a full redraw", async () => {
     const f = await fixture({ canDelete: true, articleCount: 4 });
     f.plugin.settings.unreadArticlesPageSize = 2;
