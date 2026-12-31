@@ -354,9 +354,8 @@ export class PodcastDownloadService {
 
   /**
    * Keeps queued deletions on a renamed file or folder, so Undo still works. A
-   * file moved out of the podcast folder leaves the queue unless this device
-   * downloaded it: the list no longer shows it, so nothing could undo its
-   * deletion.
+   * file moved out of the podcast folder leaves the queue. A download that was
+   * already in an earlier folder stays queued, because the list still shows it.
    */
   followRename(oldPath: string, newPath: string): void {
     const queued = [...this.pendingDeletes];
@@ -365,9 +364,11 @@ export class PodcastDownloadService {
     const moved = queued.flatMap((path) => {
       const target = renamedVaultPath(path, oldPath, newPath);
       if (target === null) return [path];
-      return folderCaseKey(target).startsWith(inFolder) || recorded.has(target)
-        ? [target]
-        : [];
+      if (folderCaseKey(target).startsWith(inFolder)) return [target];
+      // Leaving the current folder cancels, so automatic deletion never
+      // follows a file out of it.
+      const wasInFolder = folderCaseKey(path).startsWith(inFolder);
+      return !wasInFolder && recorded.has(target) ? [target] : [];
     });
     if (
       moved.length === queued.length &&

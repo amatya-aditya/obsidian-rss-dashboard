@@ -1200,3 +1200,32 @@ describe("downloads left in an earlier audio folder (#2430)", () => {
     expect(listener).toHaveBeenCalled();
   });
 });
+
+describe("queued deletions of recorded downloads that move (#2430)", () => {
+  function setup(path: string) {
+    const records = {
+      record: () => 0,
+      forgetMany: () => undefined,
+      paths: () => ["Keepers/a.mp3", "Older/a.mp3"],
+    };
+    const queue = { load: () => [path], save: vi.fn() };
+    return new PodcastDownloadService(
+      obsidian.App.createMock(),
+      () => "Audio",
+      records,
+      queue,
+    );
+  }
+
+  it("cancels one that leaves the current folder", () => {
+    const service = setup("Audio/a.mp3");
+    service.followRename("Audio/a.mp3", "Keepers/a.mp3");
+    expect(service.pendingDeletePaths()).toEqual([]);
+  });
+
+  it("follows one that was already in an earlier folder", () => {
+    const service = setup("Old/a.mp3");
+    service.followRename("Old/a.mp3", "Older/a.mp3");
+    expect(service.pendingDeletePaths()).toEqual(["Older/a.mp3"]);
+  });
+});
