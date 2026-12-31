@@ -57,8 +57,23 @@
   min-width: 32px;
 }
 
+.is-mobile .rss-dashboard-selection-bar button.rss-dashboard-selection-cancel {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.rss-dashboard-selection-bar button.rss-dashboard-selection-delete {
+  gap: 6px;
+}
+
 .rss-dashboard-selection-delete > span {
   display: inline-flex;
+}
+
+/* The gap above the status bar, which the hidden title bar's padding gave. */
+.rss-dashboard-articles-top.rss-dashboard-selecting-articles
+  .rss-dashboard-articles-notices {
+  margin-bottom: 6px;
 }
 
 .rss-dashboard-selection-scopes-label {
