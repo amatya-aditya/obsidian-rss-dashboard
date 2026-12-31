@@ -235,7 +235,7 @@ describe("podcast downloads section", () => {
       field?.querySelector("input[type='text']")?.getAttribute("value"),
     ).toBeNull();
     expect(field?.textContent).toContain(
-      "Changing this folder does not move existing downloads. Only audio files inside this folder appear in the table below.",
+      "Changing this folder does not move existing downloads. The table below lists the audio files in this folder, and episodes this device downloaded to other folders.",
     );
     expect(
       container.querySelectorAll(".rss-dashboard-downloads-callout"),

@@ -57,7 +57,11 @@ The Downloaded podcasts list is derived from the podcast audio folder on every r
 - The table cannot disagree with the disk. A file Synced in, dropped in by the user, or left behind by a folder change is either listed or genuinely absent.
 - No new stored data, no migration, and no reconciliation between a manifest and the folder.
 - Deleting from the table and deleting from the episode controls are one operation on one pending set, so both surfaces always describe the same state.
-- The decision records the deliberate absence of Relink and Rescan, so a later reader does not add them as an obvious improvement. A folder change is not a problem to repair: the accepted behavior is that earlier downloads simply stop being listed.
+- The decision records the deliberate absence of Relink and Rescan, so a later reader does not add them as an obvious improvement. A folder change needs no relink: see the amendment below.
+
+### Amendment (#2430): downloads in an earlier folder
+
+A file this device recorded as downloaded stays listed, and stays the episode's local copy, when it is outside the configured folder. It is matched by its feed folder and filename. A copy in the current folder wins. Automatic deletion still looks only inside the configured folder, because a deletion cannot be undone once it runs, and such a row offers no **Keep**. A device with no record of a file, such as one that received it by sync, does not list it.
 
 ### Trade-offs
 
