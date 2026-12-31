@@ -21,6 +21,22 @@ Open the Dashboard search and choose **All articles** to find titles across ever
 - Remove a tag from selected articles in one step or mark items matched by an exclusion rule as read.
 - Include article references and credits in fetched saves when enabled in the template.
 - Keep your place in the article list through a refresh and save a separate copy of a note from the Dashboard.
+- Android fixes: YouTube videos and feed exports no longer end in a black screen.
+- Sync two devices without one overwriting the read, star and tag changes you made on the other.
+
+### Known issues
+
+Fixes for these are planned for 2.9.1 by January 12, and its beta comes soon. Several of them are in 2.8.1 too. Export a data bundle before you update.
+
+- **Metadata folder:** choosing a folder that already has a `data.json` replaces that file without asking, and importing a backup can do the same. Copy the file first.
+- **Backup import:** wait until a running refresh has finished. Otherwise the old articles and marks can come back.
+- **Crash right after a save:** older read, star and tag marks can be lost. Keep a recent data bundle.
+- **Very large collections with Obsidian Sync Standard:** above about 40,000 marked articles, other devices can lose their marks. Keep a copy of `user-state.json`.
+- **Synced vaults:** refreshing or changing feeds while another device is still syncing can undo changes or marks. Let each device finish syncing first.
+- **iPhone and iPad:** Twitch videos show a black player. Tap **Watch on Twitch**.
+- **Phones in portrait:** the OPML import dialog is cut off. Turn the phone to landscape.
+
+The release notes list every known issue with its ticket.
 
 Find RSS Dashboard in Obsidian Community Plugins. It requires Obsidian **1.8.7 or later**.
 
