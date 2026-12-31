@@ -16,7 +16,7 @@ Open the Dashboard **Menu**, set the search scope to **All articles**, and find 
 
 ### Also in this release
 
-- Two synced devices keep their own read, star and tag changes.
+- When you use two devices, syncing one no longer overwrites the read, star and tag changes you made on the other.
 - On Android, YouTube videos play and exports are saved in your vault.
 - Set feed refresh timeouts globally or per feed.
 - Remove the active tag from several selected articles at once, with Undo.

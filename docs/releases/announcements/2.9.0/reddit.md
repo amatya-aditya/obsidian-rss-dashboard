@@ -22,7 +22,7 @@ Open the Dashboard search and choose **All articles** to find titles across ever
 - Include article references and credits in fetched saves when enabled in the template.
 - Keep your place in the article list through a refresh and save a separate copy of a note from the Dashboard.
 - Play YouTube videos and export your feeds on Android.
-- Keep your own read, star and tag changes when two devices sync.
+- Sync two devices without one overwriting the read, star and tag changes you made on the other.
 
 ### Known issues
 
