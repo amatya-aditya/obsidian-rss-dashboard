@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { parseFragment } from "./changelog-fragments.mjs";
 
 export function validatePullRequest({
@@ -12,6 +12,11 @@ export function validatePullRequest({
   const generatedChangelogFiles = changedFiles.filter(
     (file) => file.path === "CHANGELOG.md",
   );
+  // Compiling a release archives its fragments, so a generated changelog that
+  // arrives with archived fragments is a release PR, or a release merged back.
+  const isCompiledRelease = changedFiles.some((file) =>
+    file.path.startsWith("changelog/archive/"),
+  );
   const isReleaseBranch =
     baseRef === "master" && headRef.startsWith("release/");
   const fragments = changedFiles.filter(
@@ -21,10 +26,10 @@ export function validatePullRequest({
       !file.path.startsWith("changelog/archive/"),
   );
   const issues = generatedChangelogFiles.flatMap(() =>
-    isReleaseBranch
+    isReleaseBranch || isCompiledRelease
       ? []
       : [
-          "CHANGELOG.md is generated from changelog fragments; update a fragment instead. Direct edits are allowed only from a release/* branch to master.",
+          "CHANGELOG.md is generated from changelog fragments; update a fragment instead. Direct edits are allowed only from a release/* branch to master, or together with the fragments that the compiler archived.",
         ],
   );
   issues.push(
@@ -76,13 +81,10 @@ export function changelogCheckHint(argv) {
 if (process.argv[1]?.endsWith("check-changelog-pr.mjs")) {
   const args = process.argv.slice(2);
   const paths = changedPathsFromArgs(args);
-  const changedFiles = paths.map((path) => {
-    try {
-      return { path, source: readFileSync(path, "utf8") };
-    } catch {
-      return { path, source: "" };
-    }
-  });
+  // A deleted fragment has no source left to validate.
+  const changedFiles = paths
+    .filter((path) => existsSync(path))
+    .map((path) => ({ path, source: readFileSync(path, "utf8") }));
   const { fragments, issues, none } = validatePullRequest({
     labels: JSON.parse(process.env.CHANGELOG_LABELS ?? "[]"),
     changedFiles,
