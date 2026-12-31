@@ -74,7 +74,7 @@ describe("podcast audio folder setting", () => {
     ) as HTMLInputElement;
     expect(pathInput.value).toBe("RSS Dashboard/Saved podcasts");
     expect(setting.textContent).toContain(
-      "Changing this folder does not move existing downloads. Only audio files inside this folder appear in the table below.",
+      "Changing this folder does not move existing downloads. The table below lists the audio files in this folder, and episodes this device downloaded to other folders.",
     );
     const chooser = Array.from(setting.querySelectorAll("button")).find(
       (button) => button.textContent === "Choose folder",

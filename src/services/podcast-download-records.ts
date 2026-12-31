@@ -66,6 +66,11 @@ export class PodcastDownloadRecordStore {
     return entries[normalizePath(path)] ?? null;
   }
 
+  /** Every file this device downloaded, wherever it is now. */
+  paths(): string[] {
+    return Object.keys(this.records().entries);
+  }
+
   /** Records a completed download, returning the time it stored. */
   record(path: string, at: number = this.now()): number {
     const records = this.records();

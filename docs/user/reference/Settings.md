@@ -263,7 +263,7 @@ On a phone, **General** also has rows that help you [open the dashboard](../get-
 
 | Setting                        | What it does                                                                                                                                                                                                   | Default                      |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
-| Podcast audio folder           | Changing this folder does not move existing downloads. Only audio files inside this folder appear in the table below.                                                                                          | RSS Dashboard/Saved podcasts |
+| Podcast audio folder           | Changing this folder does not move existing downloads. The table below lists the audio files in this folder, and episodes this device downloaded to other folders.                                             | RSS Dashboard/Saved podcasts |
 | Automatically delete downloads | Delete podcast audio automatically once it has been on this device longer than the days below. Only audio this device recorded a download for is aged, and an episode you keep is never deleted automatically. | Off                          |
 | Days to keep downloads         | Audio older than this many days moves to the trash when Obsidian closes. Between 1 and 365 days.                                                                                                               | 30                           |
 

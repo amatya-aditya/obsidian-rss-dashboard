@@ -52,7 +52,7 @@ export const OBSIDIAN_SYNC_PLANS_URL = "https://obsidian.md/help/sync/plans";
 
 /** Says what the folder setting means for the list below it. */
 export const DOWNLOADED_PODCASTS_HELPER =
-  "Changing this folder does not move existing downloads. Only audio files inside this folder appear in the table below.";
+  "Changing this folder does not move existing downloads. The table below lists the audio files in this folder, and episodes this device downloaded to other folders.";
 
 const EMPTY_FOLDER_TEXT = "No podcast audio in this folder yet.";
 const MISSING_FOLDER_TEXT =
@@ -180,6 +180,7 @@ class DownloadedPodcastsView {
       downloadedAt: records
         ? (path: string) => records.getDownloadedAt(path)
         : undefined,
+      includeRecordedElsewhere: true,
     });
   }
 
@@ -322,7 +323,10 @@ class DownloadedPodcastsView {
       text: title,
     });
     if (title) setTooltip(nameText, title);
-    const countdown = this.plugin.podcastDownloadRetention?.expiryLabel(row);
+    // Automatic deletion only reaches the configured folder.
+    const countdown = row.inFolder
+      ? this.plugin.podcastDownloadRetention?.expiryLabel(row)
+      : null;
     if (countdown) {
       // Beside the ellipsizing title, never inside it: the title truncates and
       // the countdown keeps its whole width (#1915).
@@ -366,7 +370,7 @@ class DownloadedPodcastsView {
     pending: boolean,
   ): void {
     const cell = host.createDiv({ cls: "rss-dashboard-downloads-actions" });
-    this.renderKeep(cell, row);
+    if (row.inFolder) this.renderKeep(cell, row);
     this.renderAction(cell, row, pending);
   }
 

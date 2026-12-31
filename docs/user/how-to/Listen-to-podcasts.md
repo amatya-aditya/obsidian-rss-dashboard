@@ -77,7 +77,7 @@ _Added in 2.9.0._
 
 From then on, the player uses the downloaded file. If the file disappears, the player can go back to the publisher's stream when you are online.
 
-The file goes into `RSS Dashboard/Saved podcasts`, in a folder with the show's name. To use another place, change **Settings → RSS Dashboard → Media → Podcast audio folder**. Files you already downloaded stay in the old folder, and only files in the current folder appear under **Downloaded podcasts**.
+The file goes into `RSS Dashboard/Saved podcasts`, in a folder with the show's name. To use another place, change **Settings → RSS Dashboard → Media → Podcast audio folder**. Files you already downloaded stay in the old folder. Episodes this device downloaded are still listed under **Downloaded podcasts** and still play, but automatic deletion leaves them alone. Other files in an old folder, such as audio that another device downloaded, are not listed.
 
 You cannot download or delete episodes while the vault is [read-only](../concepts/Storage-modes.md#read-only-vaults).
 
