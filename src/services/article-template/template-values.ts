@@ -1,5 +1,5 @@
 import { moment } from "obsidian";
-import type { FeedItem, SaveVersion } from "../../types/types";
+import type { Feed, FeedItem, SaveVersion } from "../../types/types";
 import { normalizeLanguageTag } from "../../utils/article-metadata";
 import { resolveItemDescriptions } from "../../utils/article-metadata-persistence";
 import { itemAuthorText } from "../../utils/item-author";
@@ -40,6 +40,8 @@ export interface ArticleTemplateInputs {
    * falls back to it, normalized, for an item with no stored language (#809).
    */
   readonly feedLanguage?: string;
+  /** The sidebar folder path of the item's feed, such as `Technology/Programming` (#2425). */
+  readonly feedFolder?: string;
   /**
    * The version this save actually wrote, which `{{contentSource}}` names
    * (#1248). It is the version *written*, not the one requested: a Fetched
@@ -85,11 +87,28 @@ export function itemTagNames(item: FeedItem): string[] {
     );
 }
 
+/** The folder path of the item's feed, for `{{folder}}` and `{{folderPath}}` (#2425). */
+export function feedFolderFor(
+  feeds: readonly Feed[],
+  item: FeedItem,
+): string | undefined {
+  return feeds.find((feed) => feed.url === item.feedUrl)?.folder;
+}
+
+/** The folder names in a path, outermost first. */
+function folderNames(folderPath = ""): string[] {
+  return folderPath
+    .split("/")
+    .map((name) => name.trim())
+    .filter((name) => name !== "");
+}
+
 export function buildArticleTemplateValues(
   item: FeedItem,
   inputs: ArticleTemplateInputs,
 ): ArticleTemplateValues {
   const { articleDate } = inputs;
+  const folders = folderNames(inputs.feedFolder);
   const isoDateTime = articleDate.toISOString();
 
   const firstSeenMs = item.firstSeenMs;
@@ -117,6 +136,9 @@ export function buildArticleTemplateValues(
     author: itemAuthorText(item),
     source: item.feedTitle,
     feedTitle: item.feedTitle,
+    folder: folders[folders.length - 1] ?? "",
+    folderPath: folders.join("/"),
+    feedUrl: item.feedUrl,
     summary: item.summary || "",
     get description() {
       return describeItem().description;
