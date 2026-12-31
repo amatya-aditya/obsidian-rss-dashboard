@@ -150,7 +150,7 @@ describe("changelog fragments", () => {
         headRef: "feature/example",
       }).issues,
     ).toContain(
-      "CHANGELOG.md is generated from changelog fragments; update a fragment instead. Direct edits are allowed only from a release/* branch to master.",
+      "CHANGELOG.md is generated from changelog fragments; update a fragment instead. Direct edits are allowed only from a release/* branch to master, or together with the fragments that the compiler archived.",
     );
   });
 
@@ -163,6 +163,21 @@ describe("changelog fragments", () => {
         headRef: "release/2.9.0",
       }).issues,
     ).toEqual([]);
+  });
+
+  it("allows a compiled changelog that comes with its archived fragments", () => {
+    const issuesFor = (baseRef: string, headRef: string) =>
+      validatePullRequest({
+        labels: ["changelog: none"],
+        changedFiles: [
+          { path: "CHANGELOG.md", source: "## 2.9.0\n" },
+          { path: "changelog/archive/2.9.0/9-example.md", source: "" },
+        ],
+        baseRef,
+        headRef,
+      }).issues;
+    expect(issuesFor("release/2.9.0", "chore/bump")).toEqual([]);
+    expect(issuesFor("dev", "chore/sync")).toEqual([]);
   });
 
   it("compiles entries into the established release sections and removes Unreleased", () => {
