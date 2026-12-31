@@ -168,13 +168,13 @@
   .rss-dashboard-article-grid,
 .rss-dashboard-articles-list.rss-dashboard-mobile-list-style-minimal
   .rss-dashboard-article-grid {
-  grid-template-columns: auto 1px 1fr;
+  grid-template-columns: auto 1fr;
   grid-template-rows: auto auto auto;
   grid-template-areas:
-    "actions divider headline"
-    "actions divider source"
-    "actions divider time";
-  gap: 0 16px;
+    "actions headline"
+    "actions source"
+    "actions time";
+  gap: 0 12px;
   align-items: center;
   position: relative;
 }
@@ -235,19 +235,6 @@
   height: auto;
   min-height: 0;
   width: auto;
-}
-
-.rss-dashboard-articles-list.rss-dashboard-mobile-list-style-left-grid
-  .rss-dashboard-article-grid::before,
-.rss-dashboard-articles-list.rss-dashboard-mobile-list-style-minimal
-  .rss-dashboard-article-grid::before {
-  content: "";
-  grid-area: divider;
-  width: 1px;
-  height: 70%;
-  background-color: var(--background-modifier-border);
-  justify-self: center;
-  align-self: center;
 }
 
 .rss-dashboard-articles-list.rss-dashboard-mobile-list-style-left-grid
@@ -323,9 +310,9 @@
   justify-content: space-between;
   gap: 8px;
   margin-top: 6px;
-  border-top: 1px solid var(--background-modifier-border);
   background: var(--background-secondary);
-  padding: 6px 8px 4px 8px;
+  /* No side padding, so the first button lines up with the title (#2292). */
+  padding: 6px 0 4px;
 }
 
 .rss-dashboard-list-toolbar-bottom-row {
