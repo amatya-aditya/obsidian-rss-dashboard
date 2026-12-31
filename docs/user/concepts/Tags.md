@@ -22,13 +22,13 @@ Tags belong to articles. A feed or a folder does not have tags of its own. It ha
 
 ## Where tags come from
 
-| Source               | Where you set it                                                                                  | Applies to                                 |
-| -------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| Feed-type defaults   | **Settings → RSS Dashboard → Tags → Tag each new article with**                                   | Articles of that type                      |
-| Folder auto-tags     | Right-click a folder → **Auto tag feeds in folder...** ([steps](../how-to/Auto-tag-a-folder.md))  | All feeds in the folder and its subfolders |
-| Per-feed custom tags | **Edit feed → Feed options → Custom auto-tags** ([steps](../how-to/Give-a-feed-its-own-rules.md)) | All articles in the feed                   |
-| Your own tags        | **Manage tags** on an article                                                                     | That article                               |
-| The `Saved` tag      | **Settings → RSS Dashboard → Article saving → Add saved tag**, on by default                      | Articles that you save to your vault       |
+| Source               | Where you set it                                                                                 | Applies to                                 |
+| -------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------ |
+| Feed-type defaults   | **Settings → RSS Dashboard → Tags → Tag each new article with**                                  | Articles of that type                      |
+| Folder auto-tags     | Right-click a folder → **Auto tag feeds in folder...** ([steps](../how-to/Auto-tag-a-folder.md)) | All feeds in the folder and its subfolders |
+| Per-feed custom tags | **Edit feed → Feed → Auto-tags** ([steps](../how-to/Give-a-feed-its-own-rules.md))               | All articles in the feed                   |
+| Your own tags        | **Manage tags** on an article                                                                    | That article                               |
+| The `Saved` tag      | **Settings → RSS Dashboard → Article saving → Add saved tag**, on by default                     | Articles that you save to your vault       |
 
 Starring an article does not add a tag, and a tag named `Starred` does not star an article.
 

@@ -79,18 +79,24 @@ export function renderKeywordFilterEditor(
   });
   includeLogicRow.createSpan({
     cls: "rss-keyword-filter-logic-label",
-    text: "Include logic:",
+    text: "Show articles that match:",
   });
   const logicSegmented = includeLogicRow.createDiv({
     cls: "rss-keyword-filter-segmented",
   });
-  const andBtn = createSegmentedButton(logicSegmented, "AND", "AND");
-  const orBtn = createSegmentedButton(logicSegmented, "OR", "OR");
+  const andBtn = createSegmentedButton(
+    logicSegmented,
+    "All include rules",
+    "AND",
+  );
+  const orBtn = createSegmentedButton(logicSegmented, "Any include rule", "OR");
 
   const updateLogicSegmentedState = () => {
     const isAnd = state.includeLogic === "AND";
     andBtn.classList.toggle("is-active", isAnd);
     orBtn.classList.toggle("is-active", !isAnd);
+    andBtn.setAttribute("aria-pressed", String(isAnd));
+    orBtn.setAttribute("aria-pressed", String(!isAnd));
   };
 
   andBtn.addEventListener("click", () => {
@@ -113,7 +119,11 @@ export function renderKeywordFilterEditor(
 
   controlsRow.createDiv({
     cls: "rss-keyword-filter-logic-help",
-    text: "AND logic: include rules pass only when all enabled include rules match. OR logic: include rules pass when any enabled include rule matches. Exclude rules always remove matches. With no enabled include rules, every article passes unless an exclude rule matches it.",
+    text: `${
+      state.includeLogic === "AND"
+        ? "An article shows only when every enabled include rule matches it."
+        : "An article shows when at least one enabled include rule matches it."
+    } Exclude rules always hide the articles they match. With no enabled include rules, every other article shows.`,
   });
 
   controlsRow.createDiv({

@@ -47,7 +47,7 @@ The Reader shows the RSS content first and fetches the page in the background. W
 
 - Substack articles that arrive complete are not fetched until you select **Show fetched content**.
 - If the site refuses the request or the page does not load, the Reader keeps the RSS content and tells you why. Select **Try again** to repeat the request. The plugin does not repeat it by itself for 24 hours.
-- To open articles on the fetched version, turn on **Settings → RSS Dashboard → Display → Show fetched content first**. If you have already started to read when the page arrives, the text does not change. One feed can differ: use **Article content shown first** in its feed options. _Added in 3.0.0._
+- To open articles on the fetched version, turn on **Settings → RSS Dashboard → Display → Show fetched content first**. If you have already started to read when the page arrives, the text does not change. One feed can differ: use **Shown first** in the **Options** tab of its **Edit feed** window. _Added in 3.0.0._
 
 ## Watch a video
 

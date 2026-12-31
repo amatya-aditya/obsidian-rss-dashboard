@@ -82,9 +82,7 @@ function getTextInputBySettingName(
 }
 
 function getTagTrigger(containerEl: HTMLElement): HTMLButtonElement {
-  const trigger = containerEl.querySelector(
-    ".rss-dashboard-tag-multi-select-trigger",
-  );
+  const trigger = containerEl.querySelector(".rss-feed-tags-add");
   if (!(trigger instanceof HTMLButtonElement)) {
     throw new Error("Tag trigger not found");
   }
@@ -114,7 +112,7 @@ beforeEach(() => {
 });
 
 describe("AddFeedModal", () => {
-  it("removes the native close button in the mobile layout", () => {
+  it("keeps the native close button in the mobile layout", () => {
     Object.defineProperty(window, "innerWidth", {
       value: 500,
       configurable: true,
@@ -123,7 +121,7 @@ describe("AddFeedModal", () => {
 
     modal.open();
 
-    expect(modal.modalEl.querySelector(".modal-header-button")).toBeNull();
+    expect(modal.modalEl.querySelector(".modal-header-button")).not.toBeNull();
     expect(modal.containerEl.isConnected).toBe(true);
   });
 
@@ -171,7 +169,7 @@ describe("AddFeedModal", () => {
     const titleInput = getTextInputBySettingName(modal.contentEl, "Title");
     titleInput.value = "Example podcast";
     titleInput.dispatchEvent(new Event("input"));
-    getButtonByText(modal.contentEl, "Save").click();
+    getButtonByText(modal.contentEl, "Add feed").click();
     await flushPromises();
 
     expect(onAdd).toHaveBeenCalledWith(
@@ -195,10 +193,7 @@ describe("AddFeedModal", () => {
     const modal = new AddFeedModal(app, [], onAdd, vi.fn());
     modal.open();
 
-    const select = getSelectBySettingName(
-      modal.contentEl,
-      "Article content shown first",
-    );
+    const select = getSelectBySettingName(modal.contentEl, "Shown first");
     expect(select.value).toBe("");
     expect(Array.from(select.options).map((option) => option.text)).toEqual([
       "Use global setting",
@@ -213,7 +208,7 @@ describe("AddFeedModal", () => {
     urlInput.dispatchEvent(new Event("input"));
     getButtonByText(modal.contentEl, "Load").click();
     await flushPromises();
-    getButtonByText(modal.contentEl, "Save").click();
+    getButtonByText(modal.contentEl, "Add feed").click();
     await flushPromises();
 
     expect(onAdd).toHaveBeenCalledWith(
@@ -238,10 +233,7 @@ describe("AddFeedModal", () => {
     const modal = new AddFeedModal(app, [], onAdd, onSave);
     modal.open();
 
-    const encodingSelect = getSelectBySettingName(
-      modal.contentEl,
-      "Feed encoding",
-    );
+    const encodingSelect = getSelectBySettingName(modal.contentEl, "Encoding");
     expect(encodingSelect.value).toBe("auto");
     expect(
       Array.from(encodingSelect.options).map((option) => option.text),
@@ -260,7 +252,7 @@ describe("AddFeedModal", () => {
       expect.objectContaining({ feedEncoding: "windows-1251" }),
     );
 
-    getButtonByText(modal.contentEl, "Save").click();
+    getButtonByText(modal.contentEl, "Add feed").click();
     await flushPromises();
     expect(onAdd).toHaveBeenCalledWith(
       expect.objectContaining({ feedEncoding: "windows-1251" }),
@@ -318,7 +310,7 @@ describe("AddFeedModal", () => {
 
     const scanIntervalSelect = getSelectBySettingName(
       modal.contentEl,
-      "Auto-refresh interval",
+      "Interval",
     );
     expect(
       Array.from(scanIntervalSelect.options).map((option) => option.text),
@@ -327,7 +319,7 @@ describe("AddFeedModal", () => {
     scanIntervalSelect.value = "-1";
     scanIntervalSelect.dispatchEvent(new Event("change"));
 
-    getButtonByText(modal.contentEl, "Save").click();
+    getButtonByText(modal.contentEl, "Add feed").click();
     await flushPromises();
 
     expect(onAdd).toHaveBeenCalledTimes(1);
@@ -362,12 +354,12 @@ describe("AddFeedModal", () => {
 
     const scanIntervalSelect = getSelectBySettingName(
       modal.contentEl,
-      "Auto-refresh interval",
+      "Interval",
     );
     scanIntervalSelect.value = "0";
     scanIntervalSelect.dispatchEvent(new Event("change"));
 
-    getButtonByText(modal.contentEl, "Save").click();
+    getButtonByText(modal.contentEl, "Add feed").click();
     await flushPromises();
 
     expect(onAdd).toHaveBeenCalledTimes(1);
@@ -407,7 +399,7 @@ describe("AddFeedModal", () => {
     excludeToggle.checked = true;
     excludeToggle.dispatchEvent(new Event("change"));
 
-    getButtonByText(modal.contentEl, "Save").click();
+    getButtonByText(modal.contentEl, "Add feed").click();
     await flushPromises();
 
     expect(onAdd).toHaveBeenCalledTimes(1);
@@ -434,7 +426,7 @@ describe("AddFeedModal", () => {
     titleInput.value = "My feed";
     titleInput.dispatchEvent(new Event("input"));
 
-    const saveBtn = getButtonByText(modal.contentEl, "Save");
+    const saveBtn = getButtonByText(modal.contentEl, "Add feed");
     saveBtn.click();
     await flushPromises();
 
@@ -469,7 +461,7 @@ describe("AddFeedModal", () => {
     titleInput.value = "My feed";
     titleInput.dispatchEvent(new Event("input"));
 
-    const saveBtn = getButtonByText(modal.contentEl, "Save");
+    const saveBtn = getButtonByText(modal.contentEl, "Add feed");
     saveBtn.click();
     await flushPromises();
 
@@ -526,10 +518,8 @@ describe("AddFeedModal", () => {
     const folderInput = getTextInputBySettingName(modal.contentEl, "Folder");
     expect(folderInput.value).toBe("Social/Mastodon");
 
-    const statusSetting = getSettingByName(modal.contentEl, "Status");
-    expect(statusSetting.textContent).toContain(
-      "Mastodon > RSS auto-discovery",
-    );
+    const result = modal.contentEl.querySelector(".rss-feed-result");
+    expect(result?.textContent).toContain("Mastodon > RSS auto-discovery");
   });
 
   it("keeps a custom folder when loading a Mastodon feed", async () => {
@@ -616,13 +606,12 @@ describe("AddFeedModal", () => {
     titleInput.dispatchEvent(new Event("input"));
 
     const trigger = getTagTrigger(modal.contentEl);
-    expect(trigger.textContent).toContain("None");
 
     trigger.click();
     getOpenTagOption("News").click();
     getOpenTagOption("Tech").click();
 
-    getButtonByText(modal.contentEl, "Save").click();
+    getButtonByText(modal.contentEl, "Add feed").click();
     await flushPromises();
 
     expect(onAdd).toHaveBeenCalledTimes(1);
@@ -637,7 +626,7 @@ describe("AddFeedModal", () => {
     expect(onSave).toHaveBeenCalledTimes(1);
   });
 
-  it("renders Save and Cancel buttons with expected styling classes", () => {
+  it("keeps Cancel and Add feed in one row outside the tabs", () => {
     const app = createMockApp();
     const onAdd: OnAddFn = vi.fn(async () => true);
     const onSave = vi.fn();
@@ -646,27 +635,12 @@ describe("AddFeedModal", () => {
 
     expect(modal.modalEl.classList.contains("rss-add-feed-modal")).toBe(true);
 
-    const actionsContainer = modal.contentEl.querySelector(
-      ".rss-add-feed-actions",
+    const buttons = modal.contentEl.querySelectorAll(
+      ":scope > .rss-feed-window-actions > button",
     );
-    expect(actionsContainer).not.toBeNull();
-
-    const saveBtn = modal.contentEl.querySelector(
-      ".rss-add-feed-save-button",
-    ) as HTMLButtonElement;
-    expect(saveBtn).not.toBeNull();
-    expect(saveBtn.textContent).toBe("Save");
-    expect(saveBtn.classList.contains("rss-dashboard-primary-button")).toBe(
-      true,
-    );
-
-    const cancelBtn = modal.contentEl.querySelector(
-      ".rss-add-feed-cancel-button",
-    ) as HTMLButtonElement;
-    expect(cancelBtn).not.toBeNull();
-    expect(cancelBtn.textContent).toBe("Cancel");
-    expect(cancelBtn.classList.contains("rss-dashboard-cancel-button")).toBe(
-      true,
-    );
+    expect(Array.from(buttons).map((button) => button.textContent)).toEqual([
+      "Cancel",
+      "Add feed",
+    ]);
   });
 });

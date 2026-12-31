@@ -10,26 +10,25 @@ import type {
 } from "../../types/types";
 import { FolderSuggest } from "../../components/folder-suggest";
 import {
-  formatLatestEntryLabel,
   type FeedPreviewLoadResult,
   getDefaultFolderForResolvedFeed,
-  getPreviewConversionNotice,
   resolveAndLoadPreview,
   shouldAutoAssignFolder,
 } from "./feed-preview-loader";
 import { renderKeywordFilterEditor } from "../../components/keyword-filter-editor";
-import { shouldUseMobileSidebarLayout } from "../../utils/platform-utils";
-import { removeNativeModalCloseButton } from "../../utils/modal-close-button";
 import { isValidFeedTitle } from "../../utils/validation";
 import {
-  renderSupportedFormatBadges,
-  SupportedFeedType,
-} from "./supported-format-badges";
+  renderFeedWindowTabs,
+  renderSettingGroup,
+  type FeedWindowTabs,
+} from "./feed-window";
+import { renderFeedResultLine, type FeedResultLine } from "./feed-result-line";
+import { renderFeedTagsField } from "./feed-tags-field";
+import { MediaService } from "../../services/media-service";
 import { decorateFolderSelectorInput } from "./folder-selector-field";
 import { addInputClearButton } from "../../utils/input-clear-button";
 import {
   renderAutoDeleteSetting,
-  renderAutoTagsSetting,
   renderArticleTemplateSetting,
   renderExcludeFromRefreshSetting,
   renderArticleContentFirstSetting,
@@ -38,9 +37,6 @@ import {
   renderScanIntervalSetting,
   type AddFeedOptionsState,
 } from "./add-feed-options-section";
-
-const EMPTY_FEED_VALIDATION_WARNING =
-  "Feed validation passed, however no content detected.";
 
 /** Typed payload emitted by AddFeedModal when the user confirms adding a feed. */
 export interface AddFeedRequest {
@@ -71,8 +67,7 @@ export class AddFeedModal extends AccessibleModal {
   private url: string;
   private title: string;
   private folder: string;
-  private status: string = "";
-  private latestEntry: string = "-";
+  private loadedPreview: FeedPreviewLoadResult | null = null;
   private customTags: string[] = [];
   private feedEncoding: FeedEncoding = "auto";
   private articleContentFirst: ArticleContentFirst | undefined;
@@ -88,10 +83,9 @@ export class AddFeedModal extends AccessibleModal {
   private urlInput!: HTMLInputElement;
   private folderInput!: HTMLInputElement;
   private loadBtn!: HTMLButtonElement;
-  private statusDiv?: HTMLDivElement;
-  private latestEntryDiv?: HTMLDivElement;
-  private setActiveBadge!: (type: SupportedFeedType | null) => void;
-  private clearActiveBadge!: () => void;
+  private tabs!: FeedWindowTabs;
+  private resultLine!: FeedResultLine;
+  private tagsField!: { refresh(): void };
 
   constructor(
     app: App,
@@ -128,7 +122,8 @@ export class AddFeedModal extends AccessibleModal {
   onOpen() {
     this.setupModalContainer();
     this.renderHeader();
-    this.renderUrlAndSourceSection();
+    this.tabs = renderFeedWindowTabs(this.contentEl);
+    this.renderUrlSection();
     this.renderDetailsSection();
     this.renderFeedOptionsSection();
     this.renderKeywordRulesSection();
@@ -146,35 +141,28 @@ export class AddFeedModal extends AccessibleModal {
    * ============================================ */
   private setupModalContainer() {
     this.modalEl.className +=
-      " rss-dashboard-modal rss-dashboard-modal-container rss-add-feed-modal";
-    // Add mobile-specific class for proper styling on mobile/tablet
-    if (shouldUseMobileSidebarLayout()) {
-      this.modalEl.addClass("rss-mobile-feed-manager-modal");
-      // Remove Obsidian's default floating close button on mobile
-      removeNativeModalCloseButton(this.modalEl);
-    }
+      " rss-dashboard-modal rss-dashboard-modal-container rss-feed-window rss-add-feed-modal";
     this.contentEl.empty();
   }
 
   private renderHeader() {
     new Setting(this.contentEl).setName("Add feed").setHeading();
-    const subtitle = this.contentEl.createDiv({ cls: "add-feed-subtitle" });
-    subtitle.textContent =
-      "Add a new RSS, podcast, or YouTube feed to your dashboard";
   }
 
   /* ============================================
    * 2. URL & Feed Source
-   * Handles input parsing, live loading, and format detection
+   * Handles input parsing and live loading
    * ============================================ */
   private async handleLoadFeed() {
     // Validate that URL is not empty
     if (!this.url || this.url.trim() === "") {
-      this.showEmptyUrlError();
+      this.resultLine.showError("Please enter a feed URL");
       return;
     }
 
-    this.beginLoading();
+    this.loadBtn.addClass("loading");
+    this.loadBtn.disabled = true;
+    this.resultLine.showLoading();
 
     try {
       const preview = await resolveAndLoadPreview(this.url, {
@@ -184,47 +172,22 @@ export class AddFeedModal extends AccessibleModal {
       });
 
       this.applyPreviewFields(preview);
-      this.renderPreviewStatus(preview);
+      this.resultLine.showLoaded(preview);
 
       if (this.urlInput) {
         this.urlInput.addClass("loaded");
       }
-      // Set the active badge based on detected type
-      this.setActiveBadge(preview.detectedType);
 
       this.autoAssignFolderForPreview(preview);
+      this.loadedPreview = preview;
+      this.tagsField.refresh();
     } catch (e) {
-      this.showLoadError(e);
+      console.error("Feed load error:", e);
+      this.resultLine.showError(e instanceof Error ? e.message : String(e));
     } finally {
       // Reset loading state
       this.loadBtn.removeClass("loading");
       this.loadBtn.disabled = false;
-    }
-  }
-
-  private showEmptyUrlError() {
-    this.status = "❌ Please enter a feed URL";
-    if (this.statusDiv) {
-      this.statusDiv.textContent = this.status;
-      this.statusDiv.removeClass("status-loading");
-      this.statusDiv.removeClass("status-ok");
-      this.statusDiv.addClass("status-error");
-    }
-  }
-
-  private beginLoading() {
-    // Set loading state
-    this.status = "\u23F3 Loading...";
-    this.loadBtn.addClass("loading");
-    this.loadBtn.disabled = true;
-    this.clearActiveBadge(); // Clear any previous active states
-
-    if (this.statusDiv) {
-      this.statusDiv.textContent = this.status;
-      this.statusDiv.removeClass("rss-dashboard-status-warning");
-      this.statusDiv.removeClass("status-ok");
-      this.statusDiv.removeClass("status-error");
-      this.statusDiv.addClass("status-loading");
     }
   }
 
@@ -234,33 +197,6 @@ export class AddFeedModal extends AccessibleModal {
 
     this.title = preview.title;
     if (this.titleInput) this.titleInput.value = this.title;
-
-    this.latestEntry = formatLatestEntryLabel(preview.latestPubDate);
-
-    if (this.latestEntryDiv) {
-      this.latestEntryDiv.textContent = this.latestEntry;
-    }
-  }
-
-  private renderPreviewStatus(preview: FeedPreviewLoadResult) {
-    if (this.statusDiv) {
-      this.statusDiv.removeClass("status-loading");
-      this.statusDiv.removeClass("status-error");
-      this.statusDiv.removeClass("status-ok");
-      this.statusDiv.removeClass("rss-dashboard-status-warning");
-
-      const conversionNotice = getPreviewConversionNotice(preview);
-
-      if (preview.hasEntries) {
-        this.status = "OK";
-        this.statusDiv.textContent = `\u2705 OK${conversionNotice}`;
-        this.statusDiv.addClass("status-ok");
-      } else {
-        this.status = EMPTY_FEED_VALIDATION_WARNING;
-        this.statusDiv.textContent = `⚠ ${EMPTY_FEED_VALIDATION_WARNING}${conversionNotice}`;
-        this.statusDiv.addClass("rss-dashboard-status-warning");
-      }
-    }
   }
 
   private autoAssignFolderForPreview(preview: FeedPreviewLoadResult) {
@@ -278,26 +214,8 @@ export class AddFeedModal extends AccessibleModal {
     }
   }
 
-  private showLoadError(e: unknown) {
-    const errorMsg = e instanceof Error ? e.message : String(e);
-    this.status = `Error: ${errorMsg}`;
-    this.latestEntry = "-";
-    if (this.latestEntryDiv) {
-      this.latestEntryDiv.textContent = this.latestEntry;
-    }
-    console.error("Feed load error:", e);
-    // Error state
-    if (this.statusDiv) {
-      this.statusDiv.textContent = `\u274C ${errorMsg}`;
-      this.statusDiv.removeClass("status-loading");
-      this.statusDiv.removeClass("status-ok");
-      this.statusDiv.removeClass("rss-dashboard-status-warning");
-      this.statusDiv.addClass("status-error");
-    }
-  }
-
-  private renderUrlAndSourceSection() {
-    const urlSetting = new Setting(this.contentEl)
+  private renderUrlSection() {
+    const urlSetting = new Setting(this.tabs.panels.feed)
       .setName("Feed URL")
       .addText((text) => {
         text.onChange((v) => (this.url = v));
@@ -342,30 +260,22 @@ export class AddFeedModal extends AccessibleModal {
 
     urlSetting.settingEl.addClass("rss-feed-form-row");
     urlSetting.settingEl.addClass("rss-feed-form-row-url");
-
-    const sourceSetting = new Setting(this.contentEl).setName("Feed source");
-    sourceSetting.settingEl.addClass("rss-feed-form-row");
-    sourceSetting.settingEl.addClass("rss-feed-source-row");
-
-    const { clearActiveBadge, setActiveBadge } = renderSupportedFormatBadges(
-      sourceSetting.controlEl,
-    );
-    this.clearActiveBadge = clearActiveBadge;
-    this.setActiveBadge = setActiveBadge;
+    this.resultLine = renderFeedResultLine(this.tabs.panels.feed);
   }
 
   /* ============================================
    * 3. Feed Details
-   * Title, folder selection, and parsing status
+   * Title, folder selection, and automatic tags
    * ============================================ */
   private renderDetailsSection() {
-    const titleSetting = new Setting(this.contentEl)
+    const titleSetting = new Setting(this.tabs.panels.feed)
       .setName("Title")
       .addText((text) => {
         text.setValue(this.title).onChange((v) => (this.title = v));
         this.titleInput = text.inputEl;
         this.titleInput.autocomplete = "off";
         this.titleInput.spellcheck = false;
+        this.titleInput.placeholder = "Filled in when the feed loads";
         this.titleInput.addClass("title-input");
         addInputClearButton(this.titleInput, {
           fill: true,
@@ -384,21 +294,7 @@ export class AddFeedModal extends AccessibleModal {
       });
     titleSetting.settingEl.addClass("rss-feed-form-row");
 
-    const latestEntrySetting = new Setting(this.contentEl).setName(
-      "Latest entry",
-    );
-    this.latestEntryDiv = latestEntrySetting.controlEl.createDiv({
-      text: this.latestEntry,
-      cls: "add-feed-latest-entry",
-    });
-
-    const statusSetting = new Setting(this.contentEl).setName("Status");
-    this.statusDiv = statusSetting.controlEl.createDiv({
-      text: this.status,
-      cls: "add-feed-status",
-    });
-
-    const folderSetting = new Setting(this.contentEl)
+    const folderSetting = new Setting(this.tabs.panels.feed)
       .setName("Folder")
       .addText((text) => {
         text.setValue(this.folder).setPlaceholder("Type or select folder...");
@@ -413,49 +309,64 @@ export class AddFeedModal extends AccessibleModal {
         new FolderSuggest(this.app, this.folderInput, this.folders);
       });
     decorateFolderSelectorInput(folderSetting, this.folderInput);
-    // Same form row as Edit Feed's Folder field, so the field fills its column
-    // like the URL and Title inputs instead of shrinking to its own width.
     folderSetting.settingEl.addClass("rss-feed-form-row");
+
+    const settings = this.plugin?.settings;
+    const availableTags = settings?.availableTags ?? [];
+    this.tagsField = renderFeedTagsField(this.tabs.panels.feed, {
+      availableTags,
+      appearance: settings,
+      getInheritedTags: () => this.getInheritedTags(availableTags),
+      getCustomTags: () => this.customTags,
+      setCustomTags: (names) => {
+        this.customTags = names;
+      },
+    });
+  }
+
+  /** The tags that the loaded feed will get from the Tags settings. */
+  private getInheritedTags(availableTags: Tag[]): Tag[] {
+    if (!this.loadedPreview) return [];
+    const { detectedType, finalUrl } = this.loadedPreview;
+    return MediaService.getInheritedTagsAndCategory(
+      {
+        url: finalUrl,
+        folder: this.folderInput.value,
+        mediaType:
+          detectedType === "podcast"
+            ? "podcast"
+            : detectedType === "youtube"
+              ? "video"
+              : "article",
+      },
+      availableTags,
+      this.plugin?.settings?.media,
+    ).tags;
   }
 
   /* ============================================
    * 4. Feed Options (Per-feed Overrides)
-   * Auto-delete, limits, custom auto-tags, templates
+   * Refresh, limits, templates, encoding
    * ============================================ */
   private renderFeedOptionsSection() {
-    const perFeedControlsDetails = this.contentEl.createEl("details", {
-      cls: "rss-keyword-filter-details rss-per-feed-controls-details",
-    });
-    perFeedControlsDetails.createEl("summary", {
-      cls: "rss-keyword-filter-summary",
-      text: "Feed options",
-    });
-    const perFeedControlsBody = perFeedControlsDetails.createDiv({
-      cls: "rss-keyword-filter-details-body",
-    });
-
+    const panel = this.tabs.panels.options;
     const state = this.createFeedOptionsState();
-    renderFeedEncodingSetting(perFeedControlsBody, state);
-    renderAutoDeleteSetting(perFeedControlsBody, state);
-    renderMaxItemsSetting(perFeedControlsBody, state);
-    renderScanIntervalSetting(perFeedControlsBody, state);
 
-    renderExcludeFromRefreshSetting(perFeedControlsBody, state);
+    const refresh = renderSettingGroup(panel, "Refresh");
+    renderScanIntervalSetting(refresh, state);
+    renderExcludeFromRefreshSetting(refresh, state);
 
-    renderArticleContentFirstSetting(perFeedControlsBody, state);
-
-    // Template selection
-    const savedTemplates =
-      this.plugin?.settings?.articleSaving?.savedTemplates || [];
-    renderArticleTemplateSetting(perFeedControlsBody, state, savedTemplates);
-
-    const availableTags: Tag[] = this.plugin?.settings?.availableTags ?? [];
-    renderAutoTagsSetting(
-      perFeedControlsBody,
+    const articles = renderSettingGroup(panel, "Articles");
+    renderAutoDeleteSetting(articles, state);
+    renderMaxItemsSetting(articles, state);
+    renderArticleContentFirstSetting(articles, state);
+    renderArticleTemplateSetting(
+      articles,
       state,
-      availableTags,
-      this.plugin?.settings,
+      this.plugin?.settings?.articleSaving?.savedTemplates || [],
     );
+
+    renderFeedEncodingSetting(renderSettingGroup(panel, "Advanced"), state);
   }
 
   private createFeedOptionsState(): AddFeedOptionsState {
@@ -488,10 +399,6 @@ export class AddFeedModal extends AccessibleModal {
       setCustomTemplate: (value) => {
         this.customTemplate = value;
       },
-      getCustomTags: () => this.customTags,
-      setCustomTags: (value) => {
-        this.customTags = value;
-      },
     };
   }
 
@@ -500,20 +407,10 @@ export class AddFeedModal extends AccessibleModal {
    * Rendering the keyword filter editor
    * ============================================ */
   private renderKeywordRulesSection() {
-    const feedRulesDetails = this.contentEl.createEl("details", {
-      cls: "rss-keyword-filter-details",
-    });
-    feedRulesDetails.createEl("summary", {
-      cls: "rss-keyword-filter-summary",
-      text: "Rules",
-    });
-    const feedRulesBody = feedRulesDetails.createDiv({
-      cls: "rss-keyword-filter-details-body",
-    });
-
     const renderFeedFilterEditor = () => {
+      this.tabs.setRuleCount(this.feedKeywordRules.rules.length);
       renderKeywordFilterEditor({
-        containerEl: feedRulesBody,
+        containerEl: this.tabs.panels.rules,
         state: {
           includeLogic: this.feedKeywordRules.includeLogic,
           rules: this.feedKeywordRules.rules,
@@ -539,25 +436,22 @@ export class AddFeedModal extends AccessibleModal {
    * Save and Cancel actions
    * ============================================ */
   private renderActionButtons() {
-    const btns = this.contentEl.createDiv({
-      cls: "rss-dashboard-modal-buttons rss-dashboard-modal-actions rss-add-feed-actions",
-    });
+    const btns = this.contentEl.createDiv({ cls: "rss-feed-window-actions" });
+    const cancelBtn = btns.createEl("button", { text: "Cancel" });
     const saveBtn = btns.createEl("button", {
-      text: "Save",
-      cls: "rss-dashboard-primary-button rss-add-feed-save-button",
-    });
-    const cancelBtn = btns.createEl("button", {
-      text: "Cancel",
-      cls: "rss-dashboard-cancel-button rss-add-feed-cancel-button",
+      text: "Add feed",
+      cls: "rss-feed-window-save",
     });
 
     saveBtn.onclick = () => {
       if (!this.url) {
+        this.tabs.select("feed");
         new Notice("Feed URL cannot be empty");
         return;
       }
       const validation = isValidFeedTitle(this.title);
       if (!validation.valid) {
+        this.tabs.select("feed");
         new Notice(validation.error || "Invalid feed title");
         return;
       }

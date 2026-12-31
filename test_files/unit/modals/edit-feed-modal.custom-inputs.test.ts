@@ -94,13 +94,11 @@ describe("EditFeedModal custom number inputs (#1278)", () => {
       maxItemsLimit: 75,
     });
 
-    expect(getSelect(modal, "Auto delete articles duration").value).toBe(
-      "custom",
-    );
-    const autoDelete = getCustomInput(modal, "Auto delete articles duration");
+    expect(getSelect(modal, "Auto-delete").value).toBe("custom");
+    const autoDelete = getCustomInput(modal, "Auto-delete");
     expect(autoDelete?.value).toBe("45");
     expect(autoDelete?.hasClass("visible")).toBe(true);
-    const maxItems = getCustomInput(modal, "Max items limit");
+    const maxItems = getCustomInput(modal, "Max items");
     expect(maxItems?.value).toBe("75");
     expect(maxItems?.hasClass("visible")).toBe(true);
   });
@@ -108,15 +106,15 @@ describe("EditFeedModal custom number inputs (#1278)", () => {
   it("prefills the max items input from the current limit when Custom... is picked", () => {
     const { modal } = openModal({ maxItemsLimit: 100 });
 
-    changeSelect(getSelect(modal, "Max items limit"), "custom");
+    changeSelect(getSelect(modal, "Max items"), "custom");
 
-    expect(getCustomInput(modal, "Max items limit")?.value).toBe("100");
+    expect(getCustomInput(modal, "Max items")?.value).toBe("100");
   });
 
   it("saves a negative custom value as 0", async () => {
     const { modal, feed } = openModal({ maxItemsLimit: 100 });
-    changeSelect(getSelect(modal, "Max items limit"), "custom");
-    const input = getCustomInput(modal, "Max items limit") as HTMLInputElement;
+    changeSelect(getSelect(modal, "Max items"), "custom");
+    const input = getCustomInput(modal, "Max items") as HTMLInputElement;
     input.value = "-7";
     input.dispatchEvent(new Event("change"));
 

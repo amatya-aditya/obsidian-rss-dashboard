@@ -162,9 +162,7 @@ function getLocalStorageCopyButton(containerEl: HTMLElement): HTMLElement {
 }
 
 function getTagTrigger(containerEl: HTMLElement): HTMLButtonElement {
-  const trigger = containerEl.querySelector(
-    ".rss-dashboard-tag-multi-select-trigger",
-  );
+  const trigger = containerEl.querySelector(".rss-feed-tags-add");
   if (!(trigger instanceof HTMLButtonElement)) {
     throw new Error("Tag trigger not found");
   }
@@ -246,7 +244,7 @@ beforeEach(() => {
 });
 
 describe("EditFeedModal", () => {
-  it("removes the native close button in the mobile layout", () => {
+  it("keeps the native close button in the mobile layout", () => {
     Object.defineProperty(window, "innerWidth", {
       value: 500,
       configurable: true,
@@ -282,7 +280,7 @@ describe("EditFeedModal", () => {
 
     modal.open();
 
-    expect(modal.modalEl.querySelector(".modal-header-button")).toBeNull();
+    expect(modal.modalEl.querySelector(".modal-header-button")).not.toBeNull();
     expect(modal.containerEl.isConnected).toBe(true);
   });
 
@@ -454,10 +452,7 @@ describe("EditFeedModal", () => {
       vi.fn(),
     );
     modal.open();
-    const select = getSelectBySettingName(
-      modal.contentEl,
-      "Article content shown first",
-    );
+    const select = getSelectBySettingName(modal.contentEl, "Shown first");
     expect(select.value).toBe("");
     select.value = "rss";
     select.dispatchEvent(new Event("change"));
@@ -472,10 +467,7 @@ describe("EditFeedModal", () => {
       vi.fn(),
     );
     reopened.open();
-    const again = getSelectBySettingName(
-      reopened.contentEl,
-      "Article content shown first",
-    );
+    const again = getSelectBySettingName(reopened.contentEl, "Shown first");
     expect(again.value).toBe("rss");
     again.value = "";
     again.dispatchEvent(new Event("change"));
@@ -607,10 +599,7 @@ describe("EditFeedModal", () => {
     );
     modal.open();
 
-    const encodingSelect = getSelectBySettingName(
-      modal.contentEl,
-      "Feed encoding",
-    );
+    const encodingSelect = getSelectBySettingName(modal.contentEl, "Encoding");
     expect(encodingSelect.value).toBe("auto");
     encodingSelect.value = "windows-1251";
     encodingSelect.dispatchEvent(new Event("change"));
@@ -814,7 +803,7 @@ describe("EditFeedModal", () => {
     expect(button.hasAttribute("tabindex")).toBe(false);
   });
 
-  it("opens with the per-feed controls expanded and highlighted when requested", () => {
+  it("opens on the highlighted Options tab when requested", () => {
     const app = createMockApp();
     const feed: Feed = {
       title: "Old title",
@@ -848,16 +837,13 @@ describe("EditFeedModal", () => {
     );
     modal.open();
 
-    const details = modal.contentEl.querySelector(
-      ".rss-per-feed-controls-details",
-    ) as HTMLDetailsElement;
-    const autoDeleteSetting = getSettingByName(
-      modal.contentEl,
-      "Auto delete articles duration",
-    );
+    const panel = modal.contentEl.querySelector(
+      ".rss-feed-window-panel-options",
+    ) as HTMLElement;
+    const autoDeleteSetting = getSettingByName(modal.contentEl, "Auto-delete");
 
-    expect(details.open).toBe(true);
-    expect(details.classList.contains("rss-per-feed-controls-highlight")).toBe(
+    expect(panel.hidden).toBe(false);
+    expect(panel.classList.contains("rss-per-feed-controls-highlight")).toBe(
       true,
     );
     expect(
@@ -903,7 +889,7 @@ describe("EditFeedModal", () => {
 
     const scanIntervalSelect = getSelectBySettingName(
       modal.contentEl,
-      "Auto-refresh interval",
+      "Interval",
     );
     expect(scanIntervalSelect.value).toBe("-1");
 
@@ -950,7 +936,7 @@ describe("EditFeedModal", () => {
 
     const scanIntervalSelect = getSelectBySettingName(
       modal.contentEl,
-      "Auto-refresh interval",
+      "Interval",
     );
     scanIntervalSelect.value = "0";
     scanIntervalSelect.dispatchEvent(new Event("change"));
@@ -1046,7 +1032,7 @@ describe("EditFeedModal", () => {
 
     const autoDeleteSelect = getSelectBySettingName(
       modal.contentEl,
-      "Auto delete articles duration",
+      "Auto-delete",
     );
     autoDeleteSelect.value = "30";
     autoDeleteSelect.dispatchEvent(new Event("change"));
@@ -1094,7 +1080,7 @@ describe("EditFeedModal", () => {
 
     const autoDeleteSelect = getSelectBySettingName(
       modal.contentEl,
-      "Auto delete articles duration",
+      "Auto-delete",
     );
     autoDeleteSelect.value = "0";
     autoDeleteSelect.dispatchEvent(new Event("change"));
@@ -1142,7 +1128,7 @@ describe("EditFeedModal", () => {
 
     const autoDeleteSelect = getSelectBySettingName(
       modal.contentEl,
-      "Auto delete articles duration",
+      "Auto-delete",
     );
     autoDeleteSelect.value = "7";
     autoDeleteSelect.dispatchEvent(new Event("change"));
@@ -1192,14 +1178,14 @@ describe("EditFeedModal", () => {
 
     const autoDeleteSelect = getSelectBySettingName(
       modal.contentEl,
-      "Auto delete articles duration",
+      "Auto-delete",
     );
     autoDeleteSelect.value = "custom";
     autoDeleteSelect.dispatchEvent(new Event("change"));
 
     const customInput = getNumberInputBySettingName(
       modal.contentEl,
-      "Auto delete articles duration",
+      "Auto-delete",
     );
     customInput.value = "45";
     customInput.dispatchEvent(new Event("change"));
@@ -1309,7 +1295,7 @@ describe("EditFeedModal", () => {
 
       const autoDeleteSelect = getSelectBySettingName(
         modal.contentEl,
-        "Auto delete articles duration",
+        "Auto-delete",
       );
 
       for (const selection of selections) {
@@ -1323,7 +1309,7 @@ describe("EditFeedModal", () => {
         if (autoDeleteSelect.value === "custom" && !Number.isNaN(customValue)) {
           const customInput = getNumberInputBySettingName(
             modal.contentEl,
-            "Auto delete articles duration",
+            "Auto-delete",
           );
           customInput.value = selection;
           customInput.dispatchEvent(new Event("change"));
@@ -1511,10 +1497,8 @@ describe("EditFeedModal", () => {
     const folderInput = getTextInputBySettingName(modal.contentEl, "Folder");
     expect(folderInput.value).toBe("Social/Mastodon");
 
-    const statusSetting = getSettingByName(modal.contentEl, "Status");
-    expect(statusSetting.textContent).toContain(
-      "Mastodon > RSS auto-discovery",
-    );
+    const result = modal.contentEl.querySelector(".rss-feed-result");
+    expect(result?.textContent).toContain("Mastodon > RSS auto-discovery");
   });
 
   it("preserves a custom folder in Edit when loading a Mastodon feed", async () => {
@@ -1612,8 +1596,9 @@ describe("EditFeedModal", () => {
     const modal = new EditFeedModal(app, rssPlugin, feed, vi.fn());
     modal.open();
 
-    const trigger = getTagTrigger(modal.contentEl);
-    expect(trigger.textContent).toContain("News");
+    expect(
+      modal.contentEl.querySelector(".rss-feed-tag-custom")?.textContent,
+    ).toBe("News");
 
     // Click save without changing anything
     getButtonByText(modal.contentEl, "Save").click();
@@ -1807,7 +1792,7 @@ describe("EditFeedModal", () => {
     expect(plugin.saveSettings).not.toHaveBeenCalled();
   });
 
-  it("renders Save, Cancel, and Delete buttons with expected classes, icons, and layout container", () => {
+  it("keeps Delete, Cancel and Save in one row outside the tabs", () => {
     const app = createMockApp();
     const feed: Feed = {
       title: "Example feed",
@@ -1842,45 +1827,22 @@ describe("EditFeedModal", () => {
 
     expect(modal.modalEl.classList.contains("rss-edit-feed-modal")).toBe(true);
 
-    const actionsContainer = modal.contentEl.querySelector(
-      ".rss-edit-feed-actions",
+    const buttons = Array.from(
+      modal.contentEl.querySelectorAll<HTMLButtonElement>(
+        ":scope > .rss-feed-window-actions > button",
+      ),
     );
-    expect(actionsContainer).not.toBeNull();
-
-    const saveBtn = modal.contentEl.querySelector(
-      ".rss-edit-feed-save-button",
-    ) as HTMLButtonElement;
-    expect(saveBtn).not.toBeNull();
-    expect(saveBtn.textContent).toBe("Save");
-    expect(saveBtn.classList.contains("rss-dashboard-primary-button")).toBe(
-      true,
-    );
-
-    const cancelBtn = modal.contentEl.querySelector(
-      ".rss-edit-feed-cancel-button",
-    ) as HTMLButtonElement;
-    expect(cancelBtn).not.toBeNull();
-    expect(cancelBtn.textContent).toBe("Cancel");
-    expect(cancelBtn.classList.contains("rss-dashboard-cancel-button")).toBe(
-      true,
-    );
-    expect(cancelBtn.classList.contains("rss-dashboard-danger-button")).toBe(
-      false,
-    );
-
-    const deleteBtn = modal.contentEl.querySelector(
-      ".rss-edit-feed-delete-button",
-    ) as HTMLButtonElement;
-    expect(deleteBtn).not.toBeNull();
-    expect(deleteBtn.classList.contains("rss-dashboard-danger-button")).toBe(
-      true,
-    );
-
-    const iconSpan = deleteBtn.querySelector(".rss-edit-feed-delete-icon");
-    expect(iconSpan).not.toBeNull();
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      "Delete",
+      "Cancel",
+      "Save",
+    ]);
     // Obsidian resolves "trash" to its lucide id "trash-2".
-    expect(lucideIconId(iconSpan as HTMLElement)).toBe("trash-2");
-    expect(deleteBtn.textContent).toContain("Delete");
+    expect(
+      lucideIconId(
+        buttons[0].querySelector(".rss-feed-window-delete-icon") as HTMLElement,
+      ),
+    ).toBe("trash-2");
   });
 
   it("opens confirmation modal on clicking Delete, and cancels deletion when Cancel is clicked", async () => {
@@ -1922,7 +1884,7 @@ describe("EditFeedModal", () => {
     modal.open();
 
     const deleteBtn = modal.contentEl.querySelector(
-      ".rss-edit-feed-delete-button",
+      ".rss-feed-window-delete",
     ) as HTMLButtonElement;
     deleteBtn.click();
     await flushPromises();
@@ -1988,7 +1950,7 @@ describe("EditFeedModal", () => {
     modal.open();
 
     const deleteBtn = modal.contentEl.querySelector(
-      ".rss-edit-feed-delete-button",
+      ".rss-feed-window-delete",
     ) as HTMLButtonElement;
     deleteBtn.click();
     await flushPromises();
@@ -2045,7 +2007,7 @@ describe("EditFeedModal", () => {
     modal.open();
 
     const deleteBtn = modal.contentEl.querySelector(
-      ".rss-edit-feed-delete-button",
+      ".rss-feed-window-delete",
     ) as HTMLButtonElement;
     deleteBtn.click();
     await flushPromises();
@@ -2161,10 +2123,7 @@ describe("EditFeedModal", () => {
     );
     modal.open();
 
-    const maxItemsSelect = getSelectBySettingName(
-      modal.contentEl,
-      "Max items limit",
-    );
+    const maxItemsSelect = getSelectBySettingName(modal.contentEl, "Max items");
     // Change from unlimited to 10 items
     maxItemsSelect.value = "10";
     maxItemsSelect.dispatchEvent(new Event("change"));
@@ -2284,10 +2243,7 @@ describe("EditFeedModal", () => {
     );
     modal.open();
 
-    const maxItemsSelect = getSelectBySettingName(
-      modal.contentEl,
-      "Max items limit",
-    );
+    const maxItemsSelect = getSelectBySettingName(modal.contentEl, "Max items");
     // Change from unlimited to 10 items to trigger truncation
     maxItemsSelect.value = "10";
     maxItemsSelect.dispatchEvent(new Event("change"));
@@ -2347,7 +2303,7 @@ describe("EditFeedModal article template replacement", () => {
       vi.fn(),
     );
     modal.open();
-    const select = getSelectBySettingName(modal.contentEl, "Article template");
+    const select = getSelectBySettingName(modal.contentEl, "Template");
     select.value = "two";
     select.dispatchEvent(new Event("change"));
     return { modal, feed, select };
@@ -2518,7 +2474,7 @@ describe("EditFeedModal stored feed errors", () => {
     );
   });
 
-  it("keeps the error area separate from the Load Status line", () => {
+  it("keeps the error area separate from the result line of Load", () => {
     const modal = openWith({
       title: "Failed feed",
       url: "https://example.com/feed.xml",
@@ -2528,7 +2484,7 @@ describe("EditFeedModal stored feed errors", () => {
       lastFetchError: "HTTP 500",
     });
 
-    const statusSetting = getSettingByName(modal.contentEl, "Status");
-    expect(statusSetting.textContent).not.toContain("HTTP 500");
+    const result = modal.contentEl.querySelector(".rss-feed-result");
+    expect(result?.textContent).toBe("RSS feed");
   });
 });

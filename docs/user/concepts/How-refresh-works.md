@@ -26,9 +26,9 @@ A refresh asks each feed for its current articles, adds the new ones, and then a
 Two settings control automatic refresh:
 
 - **Settings → RSS Dashboard → General → Auto-refresh interval** is the global interval. The default is **Off**. You can choose 5 minutes to 24 hours, or **Custom...** for another number of minutes.
-- **Auto-refresh interval** in a feed's own options overrides the global one. To open it, right-click the feed, select **Edit feed**, and open **Feed options**.
+- **Interval** in a feed's own options overrides the global one. To open it, right-click the feed, select **Edit feed**, and select the **Options** tab.
 
-| Feed's **Auto-refresh interval** | When the feed refreshes automatically                                                      |
+| Feed's **Interval**              | When the feed refreshes automatically                                                      |
 | -------------------------------- | ------------------------------------------------------------------------------------------ |
 | **Use global setting** (default) | With all other feeds that use the global interval, in one batch. Never if that one is off. |
 | **Off**                          | Never. It still refreshes when you refresh all feeds.                                      |
@@ -40,7 +40,7 @@ The global interval counts from the end of the last refresh of all feeds. If you
 
 _Added in 2.2.0._
 
-**Exclude from refresh** in **Feed options** is stronger than **Off**. The feed is skipped in every automatic refresh and whenever you refresh all feeds, a folder, a tag or the failed feeds. You can still refresh it alone: open the feed and press `r`.
+**Exclude from refresh** in the feed's **Options** tab is stronger than **Off**. The feed is skipped in every automatic refresh and whenever you refresh all feeds, a folder, a tag or the failed feeds. You can still refresh it alone: open the feed and press `r`.
 
 ## When you open Obsidian
 
@@ -89,7 +89,7 @@ A failed feed is not tried again right away. It waits for the next automatic ref
 
 _Added in 2.9.0._
 
-**Feed refresh timeout** limits how long one feed can take, including the proxy attempts below. The default is 30 seconds. You can enter 5 to 120, or `0` for no limit. A feed can have its own value in **Feed options**. Other feeds continue while one is slow.
+**Feed refresh timeout** limits how long one feed can take, including the proxy attempts below. The default is 30 seconds. You can enter 5 to 120, or `0` for no limit. A feed can have its own **Timeout** in its **Options** tab. Other feeds continue while one is slow.
 
 ### Proxy retry
 

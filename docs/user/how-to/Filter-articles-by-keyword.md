@@ -26,7 +26,7 @@ Use keyword rules to show only the articles you want, or to hide the ones you do
    - **Exact** finds it only as a whole word.
 5. Type a **Keyword or phrase**, then press `Enter` or leave the box.
 6. Select where to look: **Title**, **Preview**, **Content**, **URL**.
-7. If you have more than one include rule, set **Include logic**. With **AND**, an article must match every include rule. With **OR**, one match is enough.
+7. If you have more than one include rule, set **Show articles that match**. With **All include rules**, an article must match every include rule. With **Any include rule**, one match is enough.
 
 Each change saves and applies immediately.
 
@@ -35,7 +35,7 @@ Each change saves and applies immediately.
 > **Screenshot placeholder:** The Rules settings page with one include rule and one exclude rule.
 
 > [!WARNING]
-> **Include logic** starts as **AND**. If you add the include rules `climate` and `energy`, you see only articles that contain both words. Select **OR** to see articles with either word.
+> **Show articles that match** starts as **All include rules**. If you add the include rules `climate` and `energy`, you see only articles that contain both words. Select **Any include rule** to see articles with either word.
 
 > [!NOTE]
 > Type plain text. Keyword rules do not support regular expressions or wildcards, so `/climate|energy/` and `climat*` match only those exact characters. Regular expressions work in search only.
@@ -43,7 +43,7 @@ Each change saves and applies immediately.
 ## Add a rule for one feed
 
 1. Right-click the feed in the sidebar and select **Edit feed**.
-2. Open **Rules**.
+2. Select the **Rules** tab.
 3. Add rules in the same way.
 4. To make this feed ignore the rules in settings, select **Override global rules**. When it is off, an article must pass both sets of rules.
 5. Select **Save**. Rules for one feed apply only after you save the window.
@@ -57,7 +57,7 @@ You can also set these rules in the **Add feed** window.
 | Hide sponsored posts                    | **Exclude**, **Partial**, `sponsored`, **Title** and **Preview**         |
 | Hide YouTube Shorts                     | **Exclude**, **Partial**, `/shorts/`, **URL**                            |
 | Hide `AI` but not `rain` or `said`      | **Exclude**, **Exact**, `AI`                                             |
-| See two topics from a busy feed         | Two **Include** rules in the feed, with **Include logic** set to **OR**  |
+| See two topics from a busy feed         | Two **Include** rules in the feed, set to **Any include rule**           |
 | Show everything from one feed           | In that feed, select **Override global rules** and leave the rules empty |
 | Turn a rule off for a while but keep it | Select **Enabled** in the rule, so that the check mark goes away         |
 

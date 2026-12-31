@@ -1,15 +1,9 @@
 import { Notice, Setting } from "obsidian";
 import type { App } from "obsidian";
-import type {
-  AutoQueueSettings,
-  Feed,
-  SavedTemplate,
-  Tag,
-} from "../../types/types";
+import type { AutoQueueSettings, Feed, SavedTemplate } from "../../types/types";
 import type { EditFeedPlugin } from "./edit-feed-plugin";
 import {
   renderAutoDeleteSetting,
-  renderAutoTagsSetting,
   renderExcludeFromRefreshSetting,
   renderArticleContentFirstSetting,
   renderFeedEncodingSetting,
@@ -17,19 +11,17 @@ import {
   renderScanIntervalSetting,
 } from "./add-feed-options-section";
 import type { AddFeedOptionsState } from "./add-feed-options-section";
-import { MediaService } from "../../services/media-service";
-import { canAutoQueue } from "../../services/playback-queue-service";
+import { addSettingHelp, renderSettingGroup } from "./feed-window";
 import { copyTextToClipboard } from "../../utils/export-utils";
 import { createIconButton } from "../../utils/icon-button";
 import { ConfirmTemplateReplacementModal } from "../../settings/modals/settings-modals";
-import { applyTagAppearance } from "../../utils/tag-colors";
 import { normalizeFeedRefreshTimeoutSeconds } from "../../utils/refresh-timeout";
 
 const PER_FEED_HIGHLIGHT_DURATION_MS = 3000;
 
 /**
- * What the Feed options section reads from the modal: the shared option state
- * plus the plugin, the edited feed, and which section to expand or highlight.
+ * What the Options tab reads from the modal: the shared option state plus the
+ * plugin, the edited feed, and which section to open or highlight.
  */
 export interface EditFeedOptionsHost extends AddFeedOptionsState {
   app: App;
@@ -53,56 +45,33 @@ function highlightElement(el: HTMLElement, className: string): void {
 }
 
 export function renderEditFeedOptionsSection(
-  contentEl: HTMLElement,
+  panel: HTMLElement,
   host: EditFeedOptionsHost,
 ): void {
-  const perFeedControlsDetails = contentEl.createEl("details", {
-    cls: "rss-keyword-filter-details rss-per-feed-controls-details",
-  });
-  perFeedControlsDetails.createEl("summary", {
-    cls: "rss-keyword-filter-summary",
-    text: "Feed options",
-  });
-  const perFeedControlsBody = perFeedControlsDetails.createDiv({
-    cls: "rss-keyword-filter-details-body",
-  });
-
-  renderFeedEncodingSetting(perFeedControlsBody, host);
-
-  if (host.options?.expandSection === "per-feed") {
-    perFeedControlsDetails.open = true;
-  }
   if (host.options?.highlightSection === "per-feed") {
-    highlightElement(perFeedControlsDetails, "rss-per-feed-controls-highlight");
-    window.requestAnimationFrame(() => {
-      perFeedControlsDetails.scrollIntoView({ block: "nearest" });
-    });
+    highlightElement(panel, "rss-per-feed-controls-highlight");
   }
 
-  const availableTags: Tag[] = host.plugin?.settings.availableTags ?? [];
+  const refresh = renderSettingGroup(panel, "Refresh");
+  renderScanIntervalSetting(refresh, host);
+  renderFeedRefreshTimeoutSetting(refresh, host);
+  renderExcludeFromRefreshSetting(refresh, host);
 
-  renderInheritedTagsSetting(perFeedControlsBody, host, availableTags);
-  renderLocalStorageAddressSetting(perFeedControlsBody, host);
-  renderPerFeedLimitSettings(perFeedControlsBody, host);
-  renderFeedRefreshTimeoutSetting(perFeedControlsBody, host);
-  renderExcludeFromRefreshSetting(perFeedControlsBody, host);
-  renderArticleContentFirstSetting(perFeedControlsBody, host);
-  if (canAutoQueue(host.feed))
-    renderAutoQueueSetting(perFeedControlsBody, host);
-  renderEditArticleTemplateSetting(perFeedControlsBody, host);
-  renderAutoTagsSetting(
-    perFeedControlsBody,
-    host,
-    availableTags,
-    host.plugin?.settings,
-  );
+  const articles = renderSettingGroup(panel, "Articles");
+  renderPerFeedLimitSettings(articles, host);
+  renderArticleContentFirstSetting(articles, host);
+  renderEditArticleTemplateSetting(articles, host);
+
+  const advanced = renderSettingGroup(panel, "Advanced");
+  renderFeedEncodingSetting(advanced, host);
+  renderLocalStorageAddressSetting(advanced, host);
 }
 
-function renderAutoQueueSetting(
+export function renderAutoQueueSetting(
   containerEl: HTMLElement,
   host: EditFeedOptionsHost,
 ): void {
-  new Setting(containerEl)
+  const setting = new Setting(containerEl)
     .setName("Auto-add to queue")
     .setDesc(
       "After a refresh, add new episodes and videos to the queue. Only takes those published after you turn this on.",
@@ -119,6 +88,7 @@ function renderAutoQueueSetting(
           );
         });
     });
+  addSettingHelp(setting);
 }
 
 function renderFeedRefreshTimeoutSetting(
@@ -126,11 +96,12 @@ function renderFeedRefreshTimeoutSetting(
   host: EditFeedOptionsHost,
 ): void {
   const setting = new Setting(containerEl)
-    .setName("Feed refresh timeout")
+    .setName("Timeout")
     .setDesc(
-      "Use the global timeout, or set a limit for this feed in seconds. Use 0 for no deadline; allowed values are 0 or 5 to 120.",
+      "How long to wait for this feed. Use the global timeout, or set a limit in seconds. Use 0 for no deadline; allowed values are 0 or 5 to 120.",
     )
     .setClass("rss-feed-refresh-timeout-setting");
+  addSettingHelp(setting);
   let input: HTMLInputElement | null = null;
   const storedValue = host.getRefreshTimeoutSeconds();
   const normalizedGlobalTimeout = normalizeFeedRefreshTimeoutSeconds(
@@ -220,38 +191,6 @@ function renderFeedRefreshTimeoutSetting(
   }
 }
 
-function renderInheritedTagsSetting(
-  perFeedControlsBody: HTMLElement,
-  host: EditFeedOptionsHost,
-  availableTags: Tag[],
-): void {
-  const inheritedTags = MediaService.getInheritedTagsAndCategory(
-    host.feed,
-    availableTags,
-    host.plugin?.settings.media,
-  ).tags;
-
-  if (inheritedTags.length > 0) {
-    const inheritedTagsSetting = new Setting(perFeedControlsBody)
-      .setName("Inherited auto-tags")
-      .setDesc(
-        "Global tags applied automatically based on the feed type and settings. Configure these under auto tagging in the tags settings tab.",
-      );
-
-    const tagsList = inheritedTagsSetting.controlEl.createDiv({
-      cls: "rss-dashboard-inherited-tags",
-    });
-
-    inheritedTags.forEach((tag) => {
-      const tagEl = tagsList.createSpan({
-        cls: "rss-dashboard-tag-badge",
-        text: tag.name,
-      });
-      applyTagAppearance(tagEl, tag, host.plugin.settings);
-    });
-  }
-}
-
 function renderLocalStorageAddressSetting(
   perFeedControlsBody: HTMLElement,
   host: EditFeedOptionsHost,
@@ -275,8 +214,9 @@ function renderLocalStorageAddressSetting(
       : "Stored in legacy data.json";
 
   const localAddressSetting = new Setting(perFeedControlsBody)
-    .setName("Local storage address")
+    .setName("Storage address")
     .setDesc(storageDescription);
+  addSettingHelp(localAddressSetting);
   const localAddressRow = localAddressSetting.controlEl.createDiv({
     cls: "rss-edit-feed-storage-address-row",
   });
@@ -338,7 +278,6 @@ function renderPerFeedLimitSettings(
   }
 
   renderMaxItemsSetting(perFeedControlsBody, host);
-  renderScanIntervalSetting(perFeedControlsBody, host);
 }
 
 function renderEditArticleTemplateSetting(
@@ -349,8 +288,8 @@ function renderEditArticleTemplateSetting(
   const savedTemplates =
     host.plugin.settings.articleSaving.savedTemplates || [];
 
-  new Setting(perFeedControlsBody)
-    .setName("Article template")
+  const setting = new Setting(perFeedControlsBody)
+    .setName("Template")
     .setDesc(
       "This feed's template takes precedence over the global default. Replacing an existing assignment requires confirmation.",
     )
@@ -385,4 +324,5 @@ function renderEditArticleTemplateSetting(
         host.setCustomTemplate(value);
       });
     });
+  addSettingHelp(setting);
 }

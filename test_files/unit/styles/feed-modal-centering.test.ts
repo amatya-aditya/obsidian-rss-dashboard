@@ -24,15 +24,37 @@ function declarationsFor(selector: string): Map<string, string> {
 }
 
 describe("Feed manager modal positioning", () => {
-  it("centers feed management dialogs independently of transform animations", () => {
-    for (const dialogClass of ["rss-add-feed-modal", "rss-edit-feed-modal"]) {
-      const declarations = declarationsFor(
-        `.modal-container .modal.rss-dashboard-modal-container.${dialogClass}`,
-      );
+  it("places the Add feed and Edit feed windows with viewport insets", () => {
+    const sheet = postcss.parse(
+      readFileSync(
+        path.resolve(testDir, "../../../src/styles/feed-window.css"),
+        "utf-8",
+      ),
+    );
+    const placement = new Map<string, string>();
+    sheet.walkRules((rule) => {
+      if (rule.selector.includes("is-phone")) return;
+      if (!rule.selector.endsWith("-container.rss-feed-window")) return;
+      rule.walkDecls((decl) => {
+        placement.set(decl.prop, decl.value);
+      });
+    });
 
-      expect(declarations.get("transform")).toBe("none");
-      expect(declarations.get("translate")).toBe("-50% -50%");
-    }
+    expect(placement.get("position")).toBe("fixed");
+    expect(placement.get("inset")).toBe("0");
+    expect(placement.get("margin")).toBe("auto");
+    expect(placement.get("transform")).toBe("none");
+    expect(placement.get("translate")).toBe("none");
+  });
+
+  it("keeps the phone window above the keyboard", () => {
+    const css = readFileSync(
+      path.resolve(testDir, "../../../src/styles/feed-window.css"),
+      "utf-8",
+    );
+    expect(css).toMatch(
+      /body\.is-phone[^{]*\.rss-feed-window \{[^}]*--keyboard-height/,
+    );
   });
 
   it("centers Manage Feeds with viewport insets instead of transform offsets", () => {

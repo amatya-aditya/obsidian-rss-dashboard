@@ -27,15 +27,15 @@ The article must pass every step that applies. A feed rule can therefore only na
 
 Inside each set of rules:
 
-1. If there are **Include** rules, the article must match them. With **AND**, it must match all of them. With **OR**, it must match at least one. If it does not, it is hidden.
+1. If there are **Include** rules, the article must match them. With **All include rules**, it must match all of them. With **Any include rule**, it must match at least one. If it does not, it is hidden.
 2. If the article matches any **Exclude** rule, it is hidden. Exclude always wins, also when an include rule matches.
 3. Otherwise, the article is shown. A set with only exclude rules shows everything that they do not match.
 
-**AND** and **OR** apply to include rules only. One matching exclude rule is always enough. The order of the rules in the list does not matter. Global rules and each feed have their own **Include logic**, and both start as **AND**.
+This choice applies to include rules only. One matching exclude rule is always enough. The order of the rules in the list does not matter. Global rules and each feed have their own **Show articles that match** choice, and both start as **All include rules**.
 
 ## Worked example
 
-Global rules, with **Include logic** set to **OR**:
+Global rules, with **Show articles that match** set to **Any include rule**:
 
 | Rule | Type    | Match mode | Keyword   | Field |
 | ---- | ------- | ---------- | --------- | ----- |
@@ -60,7 +60,7 @@ The feed has one rule of its own, and **Override global rules** is off:
 
 Two changes to the same example:
 
-- **Include logic** set to **AND**: only "Bioenergy and climate targets" is shown, because it is the only title with both words.
+- **Show articles that match** set to **All include rules**: only "Bioenergy and climate targets" is shown, because it is the only title with both words.
 - **Override global rules** turned on for the feed: only rule 4 applies. "Football results" and "Energy bills: read our ad" are shown, and "Climate policy is failing" stays hidden.
 
 ## Partial and exact matching
