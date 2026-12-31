@@ -33,6 +33,7 @@ import { cleanFetchedArticleDocument } from "../utils/reader-html-cleanup";
 import { resolveDisplayDate } from "./feed-parser/feed-retention";
 import {
   buildArticleTemplateValues,
+  feedFolderFor,
   itemTagNames,
   resolveSavedArticleDate,
   type ArticleTemplateValues,
@@ -145,6 +146,7 @@ export function buildArticleFilename(
   filenamePattern: string | undefined,
   addSavedTag: boolean,
   useFirstSeenDateFallback = false,
+  feedFolder?: string,
 ): string {
   if (filenamePattern?.trim()) {
     const tags = (item.tags ?? [])
@@ -158,6 +160,7 @@ export function buildArticleFilename(
         articleDate: date ?? new Date(),
         now: () => new Date(),
         tagNames: addSavedTag ? withSavedTagName(tags) : tags,
+        feedFolder,
         image: normalizeSubstackImageUrl(
           firstNonFormulaImageUrl([
             item.coverImage,
@@ -447,6 +450,7 @@ export class ArticleSaver {
         : tagNames,
       image: () => this.getFallbackHeroUrl(item),
       feedLanguage: feedLanguageFor(this.getFeeds(), item),
+      feedFolder: feedFolderFor(this.getFeeds(), item),
       contentSource: writtenVersion,
     });
   }
@@ -1073,6 +1077,7 @@ guid: "{{guid}}"
       savedTemplate?.filenamePattern,
       this.settings.addSavedTag,
       this.getUseFirstSeenDateFallback(),
+      feedFolderFor(this.getFeeds(), item),
     );
     const recordedFile =
       item.saved && item.savedFilePath
@@ -1159,6 +1164,7 @@ guid: "{{guid}}"
       filenamePattern,
       this.settings.addSavedTag,
       this.getUseFirstSeenDateFallback(),
+      feedFolderFor(this.getFeeds(), item),
     );
     return findAvailableArticlePath(this.app, normalizedFolder, filename);
   }
