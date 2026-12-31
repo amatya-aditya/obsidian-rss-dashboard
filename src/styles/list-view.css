@@ -384,3 +384,60 @@
     padding: 4px 8px 4px 8px;
   }
 }
+
+/* While articles are selected, the checkbox takes the place of the actions. */
+.rss-dashboard-selecting-articles
+  .rss-dashboard-comfortable-row
+  .rss-dashboard-article-content {
+  position: relative;
+  padding-inline-start: 34px;
+}
+
+.rss-dashboard-comfortable-row .rss-dashboard-article-selection-checkbox {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-start: 4px;
+  margin: 0;
+}
+
+.rss-dashboard-selecting-articles
+  .rss-dashboard-articles-list.rss-dashboard-mobile-list-style-left-grid
+  .rss-dashboard-article-grid,
+.rss-dashboard-selecting-articles
+  .rss-dashboard-articles-list.rss-dashboard-mobile-list-style-minimal
+  .rss-dashboard-article-grid {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.rss-dashboard-selecting-articles
+  .rss-dashboard-articles-list.rss-dashboard-mobile-list-style-left-grid
+  .rss-dashboard-article-grid::before,
+.rss-dashboard-selecting-articles
+  .rss-dashboard-articles-list.rss-dashboard-mobile-list-style-minimal
+  .rss-dashboard-article-grid::before {
+  display: none;
+}
+
+.rss-dashboard-selecting-articles
+  .rss-dashboard-articles-list.rss-dashboard-mobile-list-style-left-grid
+  .rss-dashboard-article-grid
+  .rss-dashboard-grid-time,
+.rss-dashboard-selecting-articles
+  .rss-dashboard-articles-list.rss-dashboard-mobile-list-style-minimal
+  .rss-dashboard-article-grid
+  .rss-dashboard-grid-time {
+  order: 1;
+}
+
+.rss-dashboard-selecting-articles
+  .rss-dashboard-articles-list.rss-dashboard-mobile-list-style-left-grid
+  .rss-dashboard-article-grid
+  .rss-dashboard-grid-source,
+.rss-dashboard-selecting-articles
+  .rss-dashboard-articles-list.rss-dashboard-mobile-list-style-minimal
+  .rss-dashboard-article-grid
+  .rss-dashboard-grid-source {
+  align-self: flex-start;
+}

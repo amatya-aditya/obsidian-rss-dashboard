@@ -161,6 +161,7 @@ import {
   protectYouTubeEmbedsForMarkdown,
 } from "../utils/youtube-embed";
 import { addTableTurndownRule } from "../utils/table-markdown";
+import { isSameItem } from "../utils/reading-order";
 
 export const RSS_READER_VIEW_TYPE = "rss-reader-view";
 
@@ -225,6 +226,7 @@ export class ReaderView extends ItemView {
   private podcastPlayer: PodcastPlayer | null = null;
   private queuePlayback?: QueuePlayback;
   private addQueueItems?: (menu: Menu, item: FeedItem) => void;
+  private deleteArticle?: (item: FeedItem, onDeleted: () => void) => void;
   private videoPlayer: VideoPlayer | null = null;
   private pendingYouTubeTimestamp: YouTubeTimestamp | null = null;
   private relatedItems: FeedItem[] = [];
@@ -454,6 +456,8 @@ export class ReaderView extends ItemView {
       ) => void;
       podcastDownloadService?: PodcastDownloadService;
       openReaderSettings?: () => void;
+      /** For a Reader without a dashboard, which otherwise deletes (#2407). */
+      deleteArticle?: (item: FeedItem, onDeleted: () => void) => void;
       playbackQueue?: PlaybackQueueService;
       openQueue?: () => void;
       showPlayerItemMenu?: ShowPlayerItemMenu;
@@ -474,6 +478,7 @@ export class ReaderView extends ItemView {
     this.onPlaybackProgress = options?.onPlaybackProgress;
     this.podcastDownloadService = options?.podcastDownloadService;
     this.addQueueItems = options?.addQueueItems;
+    this.deleteArticle = options?.deleteArticle;
     if (options?.playbackQueue) {
       this.queuePlayback = new QueuePlayback(options.playbackQueue, {
         play: (item) => void this.playQueued(item),
@@ -880,6 +885,24 @@ export class ReaderView extends ItemView {
   public actionToggleStarStatus(): void {
     if (this.currentItem) {
       this.toggleStarStatus();
+    }
+  }
+
+  public isShowing(article: FeedItem): boolean {
+    return this.currentItem !== null && isSameItem(this.currentItem, article);
+  }
+
+  /**
+   * Action: Delete the current article. The dashboard opens the next one.
+   * @internal
+   */
+  public actionDeleteArticle(): void {
+    const item = this.currentItem;
+    if (!item) return;
+    const dashboardView = this.getDashboardView();
+    if (dashboardView) dashboardView.deleteArticle(item);
+    else {
+      this.deleteArticle?.(item, () => void this.navigateBackToDashboard());
     }
   }
 
@@ -1423,6 +1446,9 @@ export class ReaderView extends ItemView {
             toggle: () => void this.autoScroll.toggle(),
           }
         : null,
+      onDelete: this.isReadOnlyStorage()
+        ? undefined
+        : () => this.actionDeleteArticle(),
     });
   }
 

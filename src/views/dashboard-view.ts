@@ -167,6 +167,8 @@ import type { ArticleNavigation } from "../components/reader-article-navigation"
 import { ReaderFind } from "../components/reader-find-bar";
 import { ReaderAutoScroll } from "../components/reader-auto-scroll";
 import { isSameItem, ReadingOrder } from "../utils/reading-order";
+import type { DeleteReadCallback } from "../components/sidebar-delete-read-menu";
+import { deleteAllRead, deleteWithUndo } from "./article-deletion";
 import {
   showReaderMenu,
   type ReaderCoverAction,
@@ -335,6 +337,14 @@ export class RssDashboardView extends ItemView {
   private lastShiftSelectedArticleKey: string | null = null;
   private articleSelectionCountEl: HTMLElement | null = null;
   private articleSelectionRemoveButton: HTMLButtonElement | null = null;
+  private articleSelectionDeleteButton: HTMLButtonElement | null = null;
+  private articleSelectionPageCheckbox: HTMLInputElement | null = null;
+  private articleSelectionHintEl: HTMLElement | null = null;
+  /** What the select bar compares the selection with, taken at each render. */
+  private articleSelectionTotals: { pageKeys: string[]; all: number } = {
+    pageKeys: [],
+    all: 0,
+  };
   private pendingTagRemovalUndo: {
     tagName: string;
     articles: TagRemovalUndoItem[];
@@ -905,6 +915,135 @@ export class RssDashboardView extends ItemView {
       return;
     }
     this.actionNavigateNext({ open: true });
+  }
+
+  /**
+   * Action: Delete the selected article, or the marked ones in selection mode.
+   * @internal
+   */
+  public actionDeleteArticle(): void {
+    if (this.articleSelectionMode) this.deleteSelectedArticles();
+    else if (this.selectedArticle) this.deleteArticle(this.selectedArticle);
+  }
+
+  /**
+   * Deletes an article, and goes on to the one after it when it was selected.
+   * A Reader that showed it opens that one, or closes when none is left.
+   */
+  public deleteArticle(article: FeedItem): void {
+    const next = this.findNextAfterDelete(article);
+    deleteWithUndo(this.plugin, [article], () => {
+      const isSelected = this.isSelectedArticle(article);
+      const isInline =
+        this.inlineArticle !== null && isSameItem(this.inlineArticle, article);
+      const reader = this.app.workspace
+        .getLeavesOfType(RSS_READER_VIEW_TYPE)
+        .map(({ view }) => view)
+        .find((view) => view instanceof ReaderView && view.isShowing(article));
+      if (this.lastOpenedArticle?.article.guid === article.guid) {
+        this.lastOpenedArticle = null;
+      }
+      if (next && (isInline || reader)) {
+        void this.selectArticle(next, { open: true });
+        return;
+      }
+      if (isSelected) this.moveSelectionTo(next);
+      if (isInline) this.closeInlineArticle();
+      else if (reader) this.actionCloseReader();
+    });
+  }
+
+  private deleteSelectedArticles(): void {
+    const articles = this.findSelectedArticles();
+    deleteWithUndo(this.plugin, articles, () => {
+      this.clearArticleSelection();
+      this.leaveDeletedArticles();
+    });
+  }
+
+  /** Lets go of the open and the selected article when a bulk delete took it. */
+  /** The rows know the neighbour; a list behind an open article has none. */
+  private findNextAfterDelete(article: FeedItem): FeedItem | null {
+    const neighbour = this.inlineArticle
+      ? null
+      : this.articleList?.getRenderedNeighbour(article.guid, article.feedUrl);
+    if (neighbour) return neighbour;
+    const listed = this.getFilteredArticles();
+    const index = listed.findIndex((item) => isSameItem(item, article));
+    if (index === -1) return null;
+    return listed[index + 1] ?? listed[index - 1] ?? null;
+  }
+
+  public hideDeletedArticles(articles: readonly FeedItem[]): void {
+    if (this.inlineArticle || !this.articleList) return;
+    for (const { guid, feedUrl } of articles) {
+      if (this.articleList.hasArticle(guid, feedUrl))
+        this.articleList.removeArticleInPlace(guid, feedUrl, { atOnce: true });
+    }
+  }
+
+  /** With thousands of articles a full redraw takes long, so one row avoids it. */
+  public finishDelete(articles: readonly FeedItem[]): void {
+    this.plugin.playbackQueue?.notify();
+    // The select bar and the checkboxes only leave with a full redraw.
+    const wasSelecting =
+      this.containerEl.querySelector(".rss-dashboard-selection-bar") !== null;
+    if (
+      articles.length > 1 ||
+      wasSelecting ||
+      !this.fillPageAfterDelete(articles)
+    ) {
+      this.refresh();
+    }
+  }
+
+  /** Moves the next page's first article up. False when only a redraw can. */
+  private fillPageAfterDelete(articles: readonly FeedItem[]): boolean {
+    const list = this.articleList;
+    if (this.inlineArticle || this.articleSelectionMode || !list) return false;
+    const filtered = this.getFilteredArticles();
+    const { pagination, articlesForPage } =
+      this.getCurrentPageResults(filtered);
+    if (
+      articlesForPage.length === 0 ||
+      pagination.currentPage !== this.getCurrentPage() ||
+      pagination.totalPages !== list.getTotalPages()
+    ) {
+      return false;
+    }
+    for (const item of articlesForPage) {
+      if (list.hasArticle(item.guid, item.feedUrl)) continue;
+      if (!list.insertArticleInPlace(item, this.settings.articleSort))
+        return false;
+    }
+    // The starred and tag rows show counts, which only a full redraw updates.
+    if (articles.some(({ starred, tags }) => starred || tags?.length)) {
+      this.refreshSidebarOnly();
+    } else {
+      this.refreshSidebarStatusOnly(
+        new Set(articles.map(({ feedUrl }) => feedUrl)),
+      );
+    }
+    this.refreshFilterStatusBarOnly(filtered);
+    return true;
+  }
+
+  public revealRestoredArticles(articles: readonly FeedItem[]): void {
+    // After the redraw put the old scroll position back, which it does in a
+    // frame too. That position hides articles restored above it.
+    window.requestAnimationFrame(() =>
+      this.articleList?.scrollToFirstOf(articles),
+    );
+  }
+
+  private leaveDeletedArticles(): void {
+    const isGone = (article: FeedItem | null): boolean =>
+      article !== null && !this.findBackingArticleForDisplayItem(article);
+    if (isGone(this.selectedArticle)) this.moveSelectionTo(null);
+    if (isGone(this.lastOpenedArticle?.article ?? null)) {
+      this.lastOpenedArticle = null;
+    }
+    if (isGone(this.inlineArticle)) this.closeInlineArticle();
   }
 
   /**
@@ -1597,6 +1736,7 @@ export class RssDashboardView extends ItemView {
           onEditFeed: this.handleEditFeed.bind(this),
           onDeleteFeed: this.handleDeleteFeed.bind(this),
           onDeleteFolder: this.handleDeleteFolder.bind(this),
+          onDeleteRead: this.getDeleteReadCallback(),
           onRefreshFeeds: this.handleRefreshFeeds.bind(this),
           onRetryFailedFeeds: this.handleRetryFailedFeeds.bind(this),
           onRetryImport: this.handleRetryImport.bind(this),
@@ -1935,7 +2075,7 @@ export class RssDashboardView extends ItemView {
       titleInfo.tooltip,
       articlesForPage,
       this.selectedArticle,
-      this.buildArticleListCallbacks(),
+      this.buildArticleListCallbacks(allFilteredArticles),
       pagination.currentPage,
       pagination.totalPages,
       pageSize,
@@ -1995,6 +2135,11 @@ export class RssDashboardView extends ItemView {
   ): void {
     const pinned = getPinnedTop(articlesContainer);
     if (!pinned) return;
+    // The select bar stands in for the title bar.
+    pinned.classList.toggle(
+      "rss-dashboard-selecting-articles",
+      this.articleSelectionMode,
+    );
     let notices = pinned.querySelector<HTMLElement>(
       ":scope > .rss-dashboard-articles-notices",
     );
@@ -2056,9 +2201,9 @@ export class RssDashboardView extends ItemView {
     };
   }
 
-  private buildArticleListCallbacks(): ConstructorParameters<
-    typeof ArticleList
-  >[6] {
+  private buildArticleListCallbacks(
+    listed: readonly FeedItem[] = [],
+  ): ConstructorParameters<typeof ArticleList>[6] {
     return {
       onArticleClick: (article) => {
         void this.handleArticleClick(article);
@@ -2092,6 +2237,9 @@ export class RssDashboardView extends ItemView {
         }
       },
       addQueueItems: (menu, article) => this.addQueueItems(menu, article),
+      onDeleteArticle: this.plugin.articleDeletion?.canDelete()
+        ? (article) => this.deleteArticle(article)
+        : undefined,
       onArticleUpdate: (article, updates, shouldRerender) => {
         void this.handleArticleUpdate(article, updates, shouldRerender);
       },
@@ -2156,13 +2304,21 @@ export class RssDashboardView extends ItemView {
         this.actionMarkAllAsUnread();
       },
       onSelectArticles: () => this.enterArticleSelectionMode(),
-      showSelectArticles: this.canSelectArticles(),
+      showSelectArticles: this.canSelectArticles(listed),
       isArticleSelectionMode: () => this.articleSelectionMode,
       isArticleSelected: (article) =>
         this.selectedArticleKeys.has(this.articleSelectionKey(article)),
       onToggleArticleSelection: (article, extendRange) =>
         this.toggleArticleSelection(article, extendRange),
     };
+  }
+
+  private getDeleteReadCallback(): DeleteReadCallback | undefined {
+    if (!this.plugin.articleDeletion?.canDelete()) return undefined;
+    return (feeds, name) =>
+      deleteAllRead(this.plugin, feeds, name, () =>
+        this.leaveDeletedArticles(),
+      );
   }
 
   private updateArticleSearchQuery(query: string): void {
@@ -2225,15 +2381,23 @@ export class RssDashboardView extends ItemView {
         scopedArticles,
         articlesIgnoringAge,
       ),
-      showSelectArticles: this.canSelectArticles(),
+      showSelectArticles: this.canSelectArticles(allFilteredArticles),
     });
   }
 
-  private canSelectArticles(): boolean {
+  private canSelectArticles(listed: readonly FeedItem[]): boolean {
     return (
       !this.articleSelectionMode &&
-      this.getEligibleSelectionTag() !== null &&
-      this.getSelectableLoadedArticles().length > 0
+      this.canUseSelection() &&
+      listed.some((article) => this.articleMatchesAppliedSearch(article))
+    );
+  }
+
+  /** Selected articles can be deleted, or lose the one tag that is filtered. */
+  private canUseSelection(): boolean {
+    return (
+      this.getEligibleSelectionTag() !== null ||
+      Boolean(this.plugin.articleDeletion?.canDelete())
     );
   }
 
@@ -2479,7 +2643,7 @@ export class RssDashboardView extends ItemView {
 
   private enterArticleSelectionMode(): void {
     if (
-      !this.getEligibleSelectionTag() ||
+      !this.canUseSelection() ||
       this.getSelectableLoadedArticles().length === 0
     ) {
       return;
@@ -2529,60 +2693,63 @@ export class RssDashboardView extends ItemView {
   }
 
   private renderArticleSelectionBar(container: HTMLElement): void {
+    if (!this.canUseSelection()) return;
     const tagName = this.getEligibleSelectionTag();
-    if (!tagName) return;
     const bar = container.createDiv({
       cls: "rss-dashboard-selection-bar",
       attr: {
         role: "group",
-        "aria-label": `Select articles tagged ${tagName}`,
+        "aria-label": tagName
+          ? `Select articles tagged ${tagName}`
+          : "Select articles",
         tabindex: "-1",
       },
     });
-    const status = bar.createSpan({
-      cls: "rss-dashboard-selection-count",
-      attr: { "aria-live": "polite", role: "status" },
-    });
-    this.articleSelectionCountEl = status;
-    const cancelButton = bar.createEl("button", {
-      cls: "rss-dashboard-selection-cancel",
-      attr: { type: "button" },
-      text: "Cancel",
-    });
-    cancelButton.addEventListener("click", () =>
-      this.cancelArticleSelection(true),
-    );
-    const selectAllButton = bar.createEl("button", {
-      cls: "rss-dashboard-selection-select-all",
-      attr: { type: "button" },
-      text: "Select all loaded",
-    });
-    selectAllButton.addEventListener("click", () => {
-      this.selectedArticleKeys = new Set(
-        this.getSelectableLoadedArticles().map((article) =>
-          this.articleSelectionKey(article),
-        ),
+    const row = bar.createDiv({ cls: "rss-dashboard-selection-row" });
+    this.renderArticleSelectionCheckbox(row);
+    const actions = row.createDiv({ cls: "rss-dashboard-selection-actions" });
+    const addAction = (cls: string, icon: string, text: string) => {
+      const button = actions.createEl("button", {
+        cls: `rss-dashboard-selection-${cls}`,
+        attr: { type: "button" },
+      });
+      setIcon(button.createSpan(), icon);
+      button.createSpan({
+        cls: "rss-dashboard-selection-action-text",
+        text,
+      });
+      return button;
+    };
+    if (this.plugin.articleDeletion?.canDelete()) {
+      this.articleSelectionDeleteButton = addAction(
+        "delete",
+        "trash-2",
+        "Delete",
       );
-      this.articleList?.refreshArticleSelectionControls();
-      this.updateArticleSelectionBar();
-    });
-    const clearButton = bar.createEl("button", {
-      cls: "rss-dashboard-selection-clear",
-      attr: { type: "button" },
-      text: "Unselect all",
-    });
-    clearButton.addEventListener("click", () => {
-      this.selectedArticleKeys.clear();
-      this.lastShiftSelectedArticleKey = null;
-      this.articleList?.refreshArticleSelectionControls();
-      this.updateArticleSelectionBar();
-    });
-    this.articleSelectionRemoveButton = bar.createEl("button", {
-      cls: "rss-dashboard-selection-remove",
-      attr: { type: "button" },
-    });
-    this.articleSelectionRemoveButton.addEventListener("click", () => {
-      void this.removeSelectedArticleTag(tagName);
+      this.articleSelectionDeleteButton.addClass("mod-warning");
+      this.articleSelectionDeleteButton.addEventListener("click", () =>
+        this.deleteSelectedArticles(),
+      );
+    }
+    if (tagName) {
+      this.articleSelectionRemoveButton = addAction(
+        "remove",
+        "tag",
+        "Remove tag",
+      );
+      this.articleSelectionRemoveButton.addEventListener("click", () => {
+        void this.removeSelectedArticleTag(tagName);
+      });
+    }
+    actions
+      .createEl("button", {
+        cls: "rss-dashboard-selection-cancel",
+        attr: { type: "button" },
+        text: "Cancel",
+      })
+      .addEventListener("click", () => this.cancelArticleSelection(true));
+    this.articleSelectionHintEl = row.createDiv({
+      cls: "rss-dashboard-selection-hint",
     });
     this.updateArticleSelectionBar();
     container.addEventListener("keydown", (event: KeyboardEvent) => {
@@ -2593,16 +2760,109 @@ export class RssDashboardView extends ItemView {
     });
   }
 
+  /** One checkbox for the page, next to the count of selected articles. */
+  private renderArticleSelectionCheckbox(row: HTMLElement): void {
+    const pageArticles = this.getSelectablePageArticles();
+    this.articleSelectionTotals = {
+      pageKeys: pageArticles.map((article) =>
+        this.articleSelectionKey(article),
+      ),
+      all: this.getSelectableLoadedArticles().length,
+    };
+    const label = row.createEl("label", {
+      cls: "rss-dashboard-selection-toggle",
+    });
+    const checkbox = label.createEl("input", {
+      cls: "rss-dashboard-selection-page",
+      attr: { type: "checkbox", "aria-label": "Select this page" },
+    });
+    checkbox.addEventListener("change", () => {
+      if (this.selectedArticleKeys.size === 0) {
+        this.addToArticleSelection(this.getSelectablePageArticles());
+        return;
+      }
+      this.selectedArticleKeys.clear();
+      this.lastShiftSelectedArticleKey = null;
+      this.articleList?.refreshArticleSelectionControls();
+      this.updateArticleSelectionBar();
+    });
+    this.articleSelectionPageCheckbox = checkbox;
+    this.articleSelectionCountEl = label.createSpan({
+      cls: "rss-dashboard-selection-count",
+      attr: { "aria-live": "polite", role: "status" },
+    });
+  }
+
+  private getSelectablePageArticles(): FeedItem[] {
+    return this.getCurrentPageResults(
+      this.getFilteredArticles(),
+    ).articlesForPage.filter((article) =>
+      this.articleMatchesAppliedSearch(article),
+    );
+  }
+
+  /** Once the whole page is selected, a link offers the other pages. */
+  private updateArticleSelectionScope(): void {
+    const { pageKeys, all } = this.articleSelectionTotals;
+    const count = this.selectedArticleKeys.size;
+    const pageSelected =
+      pageKeys.length > 0 &&
+      pageKeys.every((key) => this.selectedArticleKeys.has(key));
+    if (this.articleSelectionPageCheckbox) {
+      this.articleSelectionPageCheckbox.checked = pageSelected;
+      this.articleSelectionPageCheckbox.indeterminate =
+        !pageSelected && count > 0;
+    }
+    const hint = this.articleSelectionHintEl;
+    if (!hint) return;
+    hint.empty();
+    if (!pageSelected || count >= all) return;
+    hint.createSpan({
+      text: `All ${pageKeys.length.toLocaleString()} on this page.`,
+    });
+    hint
+      .createEl("button", {
+        cls: "rss-dashboard-selection-select-all",
+        attr: { type: "button" },
+        text: `Select all ${all.toLocaleString()}`,
+      })
+      .addEventListener("click", () => {
+        this.addToArticleSelection(this.getSelectableLoadedArticles());
+        this.articleSelectionPageCheckbox?.focus({ preventScroll: true });
+      });
+  }
+
+  /** Articles selected on another page stay selected. */
+  private addToArticleSelection(articles: readonly FeedItem[]): void {
+    for (const article of articles) {
+      this.selectedArticleKeys.add(this.articleSelectionKey(article));
+    }
+    this.articleList?.refreshArticleSelectionControls();
+    this.updateArticleSelectionBar();
+  }
+
   private updateArticleSelectionBar(): void {
     const count = this.selectedArticleKeys.size;
-    const tagName = this.getEligibleSelectionTag() ?? "tag";
+    const articles = `${count} article${count === 1 ? "" : "s"}`;
+    const tagName = this.getEligibleSelectionTag();
     if (this.articleSelectionCountEl) {
-      this.articleSelectionCountEl.textContent = `${count} selected`;
+      this.articleSelectionCountEl.textContent = `${count.toLocaleString()} selected`;
     }
     if (this.articleSelectionRemoveButton) {
-      this.articleSelectionRemoveButton.textContent = `Remove ${tagName} tag from ${count} articles`;
+      this.articleSelectionRemoveButton.setAttribute(
+        "aria-label",
+        `Remove tag ${tagName ? `${tagName} ` : ""}from ${articles}`,
+      );
       this.articleSelectionRemoveButton.disabled = count === 0;
     }
+    if (this.articleSelectionDeleteButton) {
+      this.articleSelectionDeleteButton.setAttribute(
+        "aria-label",
+        `Delete ${articles}`,
+      );
+      this.articleSelectionDeleteButton.disabled = count === 0;
+    }
+    this.updateArticleSelectionScope();
   }
 
   private clearArticleSelection(): void {
@@ -2611,6 +2871,9 @@ export class RssDashboardView extends ItemView {
     this.lastShiftSelectedArticleKey = null;
     this.articleSelectionCountEl = null;
     this.articleSelectionRemoveButton = null;
+    this.articleSelectionDeleteButton = null;
+    this.articleSelectionPageCheckbox = null;
+    this.articleSelectionHintEl = null;
   }
 
   private cancelArticleSelection(focusMenu: boolean): void {
@@ -2628,13 +2891,17 @@ export class RssDashboardView extends ItemView {
     });
   }
 
-  private async removeSelectedArticleTag(tagName: string): Promise<void> {
-    const targetKey = tagName.toLowerCase();
-    const selectedArticles = this.settings.feeds.flatMap((feed) =>
+  private findSelectedArticles(): FeedItem[] {
+    return this.settings.feeds.flatMap((feed) =>
       feed.items.filter((article) =>
         this.selectedArticleKeys.has(this.articleSelectionKey(article)),
       ),
     );
+  }
+
+  private async removeSelectedArticleTag(tagName: string): Promise<void> {
+    const targetKey = tagName.toLowerCase();
+    const selectedArticles = this.findSelectedArticles();
     if (selectedArticles.length === 0) return;
     // The updates below change the list in place, so remember the reader's
     // place before the first of them (#2141).
@@ -4128,6 +4395,7 @@ export class RssDashboardView extends ItemView {
         onEditFeed: this.handleEditFeed.bind(this),
         onDeleteFeed: this.handleDeleteFeed.bind(this),
         onDeleteFolder: this.handleDeleteFolder.bind(this),
+        onDeleteRead: this.getDeleteReadCallback(),
         onRefreshFeeds: this.handleRefreshFeeds.bind(this),
         onRetryImport: this.handleRetryImport.bind(this),
         onUpdateFeed: this.handleUpdateFeed.bind(this),
@@ -5482,7 +5750,7 @@ export class RssDashboardView extends ItemView {
    * articles list. This preserves current scroll position while keeping counts
    * and chips in sync with latest settings.
    */
-  refreshFilterStatusBarOnly(): void {
+  refreshFilterStatusBarOnly(filtered?: FeedItem[]): void {
     // The inline article view, the queue and Discover have no status bar;
     // render() adds it back when the list returns.
     if (this.inlineArticle || this.isQueueOpen() || this.isDiscoverOpen()) {
@@ -5499,7 +5767,7 @@ export class RssDashboardView extends ItemView {
     );
     if (!articlesContainer) return;
 
-    const allFilteredArticles = this.getFilteredArticles();
+    const allFilteredArticles = filtered ?? this.getFilteredArticles();
     this.computeHighlightMatchCounts(allFilteredArticles);
     const { articlesForPage } = this.getCurrentPageResults(allFilteredArticles);
     this.renderDashboardStatusBar(
@@ -5561,13 +5829,13 @@ export class RssDashboardView extends ItemView {
    * refreshSidebarOnly(), this keeps the scrolling element, so a status tick
    * during a refresh never interrupts the user's scroll.
    */
-  refreshSidebarStatusOnly(): void {
+  refreshSidebarStatusOnly(changedFeedUrls?: ReadonlySet<string>): void {
     this.settings = this.plugin.settings;
-    this.mobileSidebarModal?.refreshSidebarStatus();
+    this.mobileSidebarModal?.refreshSidebarStatus(changedFeedUrls);
     if (!this.sidebar) return;
 
     this.sidebar["settings"] = this.settings;
-    this.sidebar.refreshStatusInPlace();
+    this.sidebar.refreshStatusInPlace(changedFeedUrls);
   }
 
   refreshGlobalRefreshProgressOnly(): void {
@@ -6700,6 +6968,9 @@ export class RssDashboardView extends ItemView {
                   toggle: () => void this.autoScroll.toggle(),
                 }
               : null,
+            onDelete: this.plugin.articleDeletion?.canDelete()
+              ? (item) => this.deleteArticle(item)
+              : undefined,
           }),
         )(),
     });

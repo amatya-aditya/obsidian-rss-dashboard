@@ -263,6 +263,11 @@
 /* ============================================
  * 3. Wide pane: one line
  * ============================================ */
+.rss-dashboard-compact-row .rss-dashboard-article-selection-checkbox {
+  flex: none;
+  margin: 0;
+}
+
 @container rss-dashboard-compact-list (min-width: 601px) {
   .rss-dashboard-compact-row .rss-dashboard-article-content {
     height: 36px;
@@ -375,6 +380,19 @@
     grid-template-columns: minmax(0, max-content) max-content max-content 1fr;
     gap: 3px 0;
     padding: 8px 14px 9px;
+  }
+
+  .rss-dashboard-selecting-articles
+    .rss-dashboard-compact-row
+    .rss-dashboard-article-content {
+    position: relative;
+    padding-inline-start: 44px;
+  }
+
+  .rss-dashboard-compact-row .rss-dashboard-article-selection-checkbox {
+    position: absolute;
+    inset-block-start: 9px;
+    inset-inline-start: 14px;
   }
 
   .rss-dashboard-compact-row .rss-dashboard-compact-main {

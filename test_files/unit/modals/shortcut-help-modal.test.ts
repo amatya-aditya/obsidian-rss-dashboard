@@ -168,6 +168,7 @@ describe("ShortcutHelpModal", () => {
         "Shift + f",
         "t",
         "s",
+        "d",
       ]);
     });
 

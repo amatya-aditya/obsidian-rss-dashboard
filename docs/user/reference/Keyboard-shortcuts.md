@@ -66,6 +66,7 @@ These keys work while the dashboard has focus. `r` refreshes what you are viewin
 | Shift + f              | Toggle video focus mode                              |
 | t                      | Add tags to article                                  |
 | s                      | Save to notes                                        |
+| d                      | Delete article                                       |
 
 The backquote key returns the list to the start of the current view and selects
 the first article without opening it. If you are on a later page, it goes back to
@@ -105,6 +106,7 @@ These keys work the same in the dashboard and in the Reader.
 | Shift + f | Toggle video focus mode         |
 | t         | Add tags to article             |
 | s         | Save to notes                   |
+| d         | Delete article                  |
 
 `j` and `l` open the previous or next article in the Reader, even when it was
 closed. `k` closes the Reader and does nothing when no Reader is open.

@@ -73,6 +73,7 @@ No command has a default hotkey. To add one, go to **Settings → Hotkeys** and 
 | Toggle read in reader            | Mark the article as read or unread                                                                       |
 | Open tags menu in reader         | Open the tags menu                                                                                       |
 | Open original article in browser | Open the article's web page                                                                              |
+| Undo last article delete         | Bring back what you [deleted](../how-to/Delete-articles.md) last. Listed only after a delete             |
 | Add podcast timestamp            | Add the current podcast position to the saved note. Listed only for a podcast that can take a timestamp. |
 | Add YouTube timestamp            | Add the current video position to the saved note. Listed only while a YouTube video is open.             |
 

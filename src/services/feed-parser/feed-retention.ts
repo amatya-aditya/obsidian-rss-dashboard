@@ -4,6 +4,7 @@ import type {
   FeedRetentionProtections,
   RssDashboardSettings,
 } from "../../types/types.js";
+import { withoutDeletedArticles } from "../deleted-articles.js";
 import { queuedGuids } from "../playback-queue.js";
 import { canonicalizeItemIdentityUrl } from "../../utils/url-utils.js";
 
@@ -103,6 +104,7 @@ export function retentionProtectionsOf(
     | "protectTagged"
     | "protectUnread"
     | "playbackQueue"
+    | "deletedArticles"
   >,
 ): FeedRetentionProtections {
   return {
@@ -111,6 +113,7 @@ export function retentionProtectionsOf(
     protectTagged: settings.protectTagged,
     protectUnread: settings.protectUnread,
     queuedGuids: queuedGuids(settings.playbackQueue),
+    deletedArticles: settings.deletedArticles,
   };
 }
 
@@ -246,6 +249,8 @@ export function applyFeedRetentionLimits(
 
   return {
     ...feed,
-    items,
+    // After the limit: a deleted article that the feed still lists keeps its
+    // place in the count, so deleting does not bring older articles in.
+    items: withoutDeletedArticles(protections?.deletedArticles, feed, items),
   };
 }

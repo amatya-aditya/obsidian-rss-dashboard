@@ -1,5 +1,10 @@
 import type { FeedRemovals } from "../types/types";
 import {
+  DELETED_ARTICLES_KEY,
+  hasNewerDeletedArticles,
+  mergeDeletedArticles,
+} from "./deleted-articles";
+import {
   FEED_REMOVALS_KEY,
   hasNewerFeedRemovals,
   mergeFeedRemovals,
@@ -90,7 +95,7 @@ const FEED_IGNORED = [...FEED_OWNED, ...FEED_BOOKKEEPING];
 const FOLDER_IGNORED = [...FOLDER_OWNED, ...FOLDER_BOOKKEEPING];
 
 /**
- * Sync bookkeeping, and the record of deletes and the playback queue, which
+ * Sync bookkeeping, and the records of deletes and the playback queue, which
  * have their own merges.
  */
 const NOT_GROUPS = new Set([
@@ -98,6 +103,7 @@ const NOT_GROUPS = new Set([
   "_syncPad",
   FEED_REMOVALS_KEY,
   PLAYBACK_QUEUE_KEY,
+  DELETED_ARTICLES_KEY,
 ]);
 
 type Entry = Record<string, unknown>;
@@ -1046,6 +1052,20 @@ function joinQueues(
   else merged[PLAYBACK_QUEUE_KEY] = queue;
 }
 
+/** Joins both sides' records of deleted articles (#2407). */
+function joinDeletedArticles(
+  merged: Record<string, unknown>,
+  disk: Record<string, unknown>,
+  memory: Record<string, unknown>,
+): void {
+  const deleted = mergeDeletedArticles(
+    disk[DELETED_ARTICLES_KEY],
+    memory[DELETED_ARTICLES_KEY],
+  );
+  if (deleted === undefined) delete merged[DELETED_ARTICLES_KEY];
+  else merged[DELETED_ARTICLES_KEY] = deleted;
+}
+
 /**
  * The same merge with the ancestor as hashes (ADR 0036). `disk` is a delivered
  * file and `memory` this device's settings; with `diskWinsConflicts`, a group
@@ -1136,6 +1156,7 @@ export function mergeSettingsAgainstAncestor(
 
   applyRemovals(merged, disk, memory);
   joinQueues(merged, disk, memory);
+  joinDeletedArticles(merged, disk, memory);
 
   // A synced feed keeps its folder path even when that path names no folder:
   // it renders as a root feed, and rewriting the path on a guess would move
@@ -1196,6 +1217,13 @@ export function groupsKeptFromMemory(
     kept.push(FEED_REMOVALS_KEY);
   if (hasNewerQueue(merged[PLAYBACK_QUEUE_KEY], disk[PLAYBACK_QUEUE_KEY]))
     kept.push(PLAYBACK_QUEUE_KEY);
+  if (
+    hasNewerDeletedArticles(
+      merged[DELETED_ARTICLES_KEY],
+      disk[DELETED_ARTICLES_KEY],
+    )
+  )
+    kept.push(DELETED_ARTICLES_KEY);
   for (const key of keys) {
     if (groupSignature(key, merged[key]) !== groupSignature(key, disk[key])) {
       kept.push(key);

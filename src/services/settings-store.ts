@@ -83,6 +83,11 @@ import {
 } from "./feed-storage-shard";
 import { collapseDuplicateFeedIds } from "../utils/collapse-duplicate-feed-ids";
 import { isDeprecatedStorageMode } from "../utils/storage-deprecation-prompt";
+import { dropDeletedArticles } from "./deleted-articles";
+import {
+  joinDeletedArticlesCopy,
+  saveDeletedArticlesCopy,
+} from "./deleted-articles-copy";
 import { joinQueueCopy, saveQueueCopy } from "./playback-queue-copy";
 
 function storageLog(_message: string, _details?: unknown): void {}
@@ -620,6 +625,14 @@ export class SettingsStore {
     return { data, vaultMetadataUnreadable, keepCurrentSettings };
   }
 
+  /** Takes in what this device kept beside the settings file, for Sync. */
+  private joinDeviceCopies(isNewInstall: boolean): boolean {
+    const joined = [joinQueueCopy, joinDeletedArticlesCopy].map((join) =>
+      join(this.app, this.settings, isNewInstall),
+    );
+    return joined.includes(true);
+  }
+
   /**
    * A migration the load applied is written with a forced metadata save: the
    * baseline persist compares against is captured after the migration, so a
@@ -631,12 +644,12 @@ export class SettingsStore {
     didMigrate: boolean,
     didCollapseDuplicateFeeds: boolean,
     didKeepEdits: boolean,
-    didJoinQueueCopy: boolean,
+    didJoinCopies: boolean,
   ): PersistSettingsOptions | undefined {
     return didMigrate ||
       didCollapseDuplicateFeeds ||
       didKeepEdits ||
-      didJoinQueueCopy
+      didJoinCopies
       ? { forceMetadata: true }
       : undefined;
   }
@@ -647,7 +660,7 @@ export class SettingsStore {
     didMigrateKeywordRules,
     didCollapseDuplicateFeeds,
     didDropDeletedFeeds,
-    didJoinQueueCopy,
+    didJoinCopies,
     didNormalizeAndDedupeItems,
     didClearMissingSavedArticlePaths,
     originalSettingsJson,
@@ -657,7 +670,7 @@ export class SettingsStore {
     didMigrateKeywordRules: boolean;
     didCollapseDuplicateFeeds: boolean;
     didDropDeletedFeeds: boolean;
-    didJoinQueueCopy: boolean;
+    didJoinCopies: boolean;
     didNormalizeAndDedupeItems: boolean;
     didClearMissingSavedArticlePaths: boolean;
     originalSettingsJson: string;
@@ -678,7 +691,7 @@ export class SettingsStore {
       (didMigrateKeywordRules ||
         didCollapseDuplicateFeeds ||
         // The merge that follows a delivery saves this with this device's edits.
-        ((didDropDeletedFeeds || didJoinQueueCopy) &&
+        ((didDropDeletedFeeds || didJoinCopies) &&
           this.deliveryReload === null) ||
         hydrated.didChange ||
         didNormalizeAndDedupeItems ||
@@ -1062,11 +1075,7 @@ export class SettingsStore {
       if (data === null) {
         this.settings.lastShownVersion = this.options.manifest.version;
       }
-      const didJoinQueueCopy = joinQueueCopy(
-        this.app,
-        this.settings,
-        data === null,
-      );
+      const didJoinCopies = this.joinDeviceCopies(data === null);
       // A reload after startup (e.g. a synced data.json) replaces the settings
       // object, so services built from the previous one must follow it.
       if (this.options.hasFolderService()) {
@@ -1089,6 +1098,8 @@ export class SettingsStore {
         onSettingsRead,
       );
       const didDropDeletedFeeds = this.dropDeletedEntries();
+      // The next save writes the feed files without them.
+      dropDeletedArticles(this.settings);
       this.noteLoadedFeeds();
       this.setStagedArrivalIssues(wasNullLoad, hydrated);
       // The replaced settings hold these edits and any later ones, so they are
@@ -1139,7 +1150,7 @@ export class SettingsStore {
         didMigrateKeywordRules,
         didCollapseDuplicateFeeds,
         didDropDeletedFeeds,
-        didJoinQueueCopy,
+        didJoinCopies,
         didNormalizeAndDedupeItems,
         didClearMissingSavedArticlePaths:
           savedArticleAssociationUpdates.length > 0,
@@ -1151,7 +1162,7 @@ export class SettingsStore {
             didMigrateKeywordRules,
             didCollapseDuplicateFeeds,
             didKeepEdits,
-            didJoinQueueCopy,
+            didJoinCopies,
           ),
           didKeepEdits,
         );
@@ -2451,6 +2462,7 @@ export class SettingsStore {
     if (this.settings.storageMode !== "vault-shards-v2") return;
     try {
       saveQueueCopy(this.app, written);
+      saveDeletedArticlesCopy(this.app, written);
       this.ancestor.noteOwnWrite(written as unknown as Record<string, unknown>);
     } catch (error) {
       storageLog("Could not record this device's settings write", { error });

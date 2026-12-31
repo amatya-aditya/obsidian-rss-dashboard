@@ -17,7 +17,7 @@ Retention removes old articles so that your vault does not grow without limit. T
 > [!WARNING]
 > A new feed deletes articles older than 30 days and keeps at most 50 unprotected articles. Unread articles are not protected unless you turn that on. There is no undo.
 
-Retention removes articles from RSS Dashboard only. It never deletes a note you saved to your vault.
+Retention removes articles from RSS Dashboard only. It never deletes a note you saved to your vault. To remove articles yourself, see [Delete articles](../how-to/Delete-articles.md).
 
 ## The two limits
 

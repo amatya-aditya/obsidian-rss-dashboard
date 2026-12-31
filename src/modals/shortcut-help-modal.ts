@@ -63,6 +63,7 @@ export const SHORTCUT_SECTIONS: ShortcutSection[] = [
       { key: "Shift + f", desc: "Toggle video focus mode" },
       { key: "t", desc: "Add tags to article" },
       { key: "s", desc: "Save to notes" },
+      { key: "d", desc: "Delete article" },
     ],
   },
   {
@@ -94,6 +95,7 @@ export const SHORTCUT_SECTIONS: ShortcutSection[] = [
       { key: "Shift + f", desc: "Toggle video focus mode" },
       { key: "t", desc: "Add tags to article" },
       { key: "s", desc: "Save to notes" },
+      { key: "d", desc: "Delete article" },
     ],
   },
   {

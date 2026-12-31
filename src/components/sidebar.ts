@@ -76,6 +76,10 @@ import { DISCOVER_SCOPE } from "../discover/discover-topics";
 import { QUEUE_SCOPE } from "../services/playback-queue-service";
 import { openQueueTab } from "../views/queue-tab";
 import { describeQueueRow, showQueueRowMenu } from "./sidebar-queue-row";
+import {
+  addDeleteReadItem,
+  type DeleteReadCallback,
+} from "./sidebar-delete-read-menu";
 import { addQueueAllItem, type QueueAllHost } from "./sidebar-queue-menu";
 import {
   attachSidebarRootAreaEvents,
@@ -155,6 +159,7 @@ export interface SidebarCallbacks {
   onEditFeed: (feed: Feed, title: string, url: string, folder: string) => void;
   onDeleteFeed: (feed: Feed) => void;
   onDeleteFolder: (folder: string) => void;
+  onDeleteRead?: DeleteReadCallback;
   onRefreshFeeds: () => Promise<void> | void;
   onRetryFailedFeeds?: () => Promise<void> | void;
   onRetryImport?: (feed: Feed) => Promise<void> | void;
@@ -1097,9 +1102,10 @@ export class Sidebar {
    * the sidebar. render() replaces the scrolling element, which ends an
    * in-progress touch scroll on iOS, so a refresh run reports through here
    * and leaves structural changes to the full render that ends the run.
-   * Only feed rows whose feed or refresh state changed are redrawn.
+   * Only feed rows whose feed or refresh state changed are redrawn, and those
+   * of `changedFeedUrls`, whose articles changed.
    */
-  public refreshStatusInPlace(): void {
+  public refreshStatusInPlace(changedFeedUrls?: ReadonlySet<string>): void {
     if (!this.container.querySelector(".rss-dashboard-feed-folders-section")) {
       this.render();
       return;
@@ -1121,6 +1127,7 @@ export class Sidebar {
       if (
         !feed ||
         (feed === row.feed &&
+          !changedFeedUrls?.has(feed.url) &&
           this.feedRowStates.get(row.element) === this.getFeedRowState(feed))
       ) {
         continue;
@@ -3656,6 +3663,7 @@ export class Sidebar {
         });
     });
 
+    addDeleteReadItem(menu, [feed], feed.title, this.callbacks.onDeleteRead);
     addQueueAllItem(menu, [feed], this.queueAllHost());
 
     menu.addItem((item: MenuItem) => {

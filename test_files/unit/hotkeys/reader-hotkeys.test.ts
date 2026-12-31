@@ -32,6 +32,7 @@ const shortcuts = [
   [["Shift"], "f", "actionToggleVideoFocusMode"],
   [[], "t", "actionToggleTagsMenu"],
   [[], "s", "actionSaveCurrentArticle"],
+  [[], "d", "actionDeleteArticle"],
   [[], ",", "actionMarkReadAndNext"],
   [["Shift"], "?", "actionOpenShortcutHelp"],
 ] satisfies [Modifier[], string, keyof ReaderView][];

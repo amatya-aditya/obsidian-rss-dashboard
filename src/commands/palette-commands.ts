@@ -47,6 +47,8 @@ export interface PaletteCommandPlugin {
   openShortcutHelp: () => void;
   toggleVideoFocusMode: () => void;
   togglePodcastChapterMarkers: () => void;
+  articleDeletion: { canUndo: () => boolean };
+  undoArticleDelete: () => void;
 }
 
 /** Turns a settings page name into its command id segment. */
@@ -272,9 +274,22 @@ function registerChapterMarkersCommand(plugin: PaletteCommandPlugin): void {
   });
 }
 
+/** Adds the command that takes back the last delete, after its notice is gone. */
+function registerUndoDeleteCommand(plugin: PaletteCommandPlugin): void {
+  plugin.addCommand({
+    id: "undo-article-delete",
+    name: "Undo last article delete",
+    checkCallback: (checking: boolean) => {
+      if (!plugin.articleDeletion.canUndo()) return false;
+      if (!checking) plugin.undoArticleDelete();
+      return true;
+    },
+  });
+}
+
 /**
- * Registers the settings, dashboard, reader, shortcut-help, focus-mode and
- * chapter-marker palette commands. The ids are a test contract (see the
+ * Registers the settings, dashboard, reader, shortcut-help, focus-mode,
+ * chapter-marker and undo-delete palette commands. The ids are a test contract (see the
  * testing docs); none sets a default hotkey (DEC-004).
  */
 export function registerPaletteCommands(plugin: PaletteCommandPlugin): void {
@@ -285,4 +300,5 @@ export function registerPaletteCommands(plugin: PaletteCommandPlugin): void {
   registerShortcutHelpCommand(plugin);
   registerFocusModeCommand(plugin);
   registerChapterMarkersCommand(plugin);
+  registerUndoDeleteCommand(plugin);
 }

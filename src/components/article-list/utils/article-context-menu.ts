@@ -6,6 +6,7 @@ import {
   type SaveIntent,
 } from "./save-options-menu";
 import type { CoverImageAction } from "./cover-image-action";
+import { markMenuItemDestructive } from "../../../utils/destructive-menu-item";
 
 export interface ArticleContext {
   callbacks: {
@@ -27,6 +28,8 @@ export interface ArticleContext {
     addQueueItems?: (menu: Menu, article: FeedItem) => void;
     /** Opens the tag list for the article (#2292). */
     onEditTags?: (article: FeedItem) => void;
+    /** Deletes the article for good, with Undo (#2407). */
+    onDeleteArticle?: (article: FeedItem) => void;
     /**
      * Fetches the article page's cover image (#1314). Resolves true when a
      * usable image was stored on the article, false otherwise.
@@ -78,6 +81,22 @@ export function addCopyUrlItems(menu: Menu, article: FeedItem): void {
         });
     });
   }
+}
+
+/** The last item of an article's menu, apart from the others. */
+export function addDeleteArticleItem(
+  menu: Menu,
+  article: FeedItem,
+  onDelete: ((article: FeedItem) => void) | undefined,
+): void {
+  if (!onDelete) return;
+  menu.addSeparator();
+  menu.addItem((item: MenuItem) => {
+    markMenuItemDestructive(item)
+      .setTitle("Delete article")
+      .setIcon("trash")
+      .onClick(() => onDelete(article));
+  });
 }
 
 export function showArticleContextMenu(
@@ -214,6 +233,8 @@ export function showArticleContextMenu(
       },
     });
   }
+
+  addDeleteArticleItem(menu, article, ctx.callbacks.onDeleteArticle);
 
   menu.showAtMouseEvent(event);
 }

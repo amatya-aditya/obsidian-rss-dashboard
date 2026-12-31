@@ -146,6 +146,7 @@ const PALETTE_COMMAND_LOG = [
   "addCommand:show-keyboard-shortcuts",
   "addCommand:toggle-youtube-focus-mode",
   "addCommand:toggle-podcast-chapter-markers",
+  "addCommand:undo-article-delete",
 ];
 
 const PODCAST_TIMESTAMP_LOG = [

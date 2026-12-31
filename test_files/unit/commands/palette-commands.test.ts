@@ -70,6 +70,8 @@ const EXPECTED_FOCUS_MODE_IDS = ["toggle-youtube-focus-mode"];
 
 const EXPECTED_CHAPTER_MARKER_IDS = ["toggle-podcast-chapter-markers"];
 
+const EXPECTED_UNDO_DELETE_IDS = ["undo-article-delete"];
+
 function createDashboardStub() {
   return {
     actionFocusSearch: vi.fn(),
@@ -117,6 +119,8 @@ function setup(open: { dashboard?: boolean; reader?: boolean } = {}) {
     openShortcutHelp: vi.fn(),
     toggleVideoFocusMode: vi.fn(),
     togglePodcastChapterMarkers: vi.fn(),
+    articleDeletion: { canUndo: vi.fn(() => false) },
+    undoArticleDelete: vi.fn(),
   };
   registerPaletteCommands(plugin);
   const byId = (id: string): RegisteredCommand => {
@@ -150,6 +154,7 @@ describe("palette command registration", () => {
       ...EXPECTED_HELP_IDS,
       ...EXPECTED_FOCUS_MODE_IDS,
       ...EXPECTED_CHAPTER_MARKER_IDS,
+      ...EXPECTED_UNDO_DELETE_IDS,
     ]);
     for (const command of commands) {
       expect(command.id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
@@ -366,6 +371,22 @@ describe("chapter marker command", () => {
     expect(plugin.togglePodcastChapterMarkers).toHaveBeenCalledTimes(1);
     expect(plugin.getActiveDashboardView).not.toHaveBeenCalled();
     expect(plugin.getActiveReaderView).not.toHaveBeenCalled();
+  });
+});
+
+describe("undo delete command", () => {
+  it("is listed only while there is a delete to undo", () => {
+    const { byId, plugin } = setup();
+    const canUndo = vi.spyOn(plugin.articleDeletion, "canUndo");
+    const command = byId("undo-article-delete");
+    expect(command.checkCallback?.(false)).toBe(false);
+    expect(plugin.undoArticleDelete).not.toHaveBeenCalled();
+
+    canUndo.mockReturnValue(true);
+    expect(command.checkCallback?.(true)).toBe(true);
+    expect(plugin.undoArticleDelete).not.toHaveBeenCalled();
+    command.checkCallback?.(false);
+    expect(plugin.undoArticleDelete).toHaveBeenCalledTimes(1);
   });
 });
 

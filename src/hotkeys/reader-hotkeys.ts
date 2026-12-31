@@ -63,6 +63,7 @@ export const READER_ACTIONS: Readonly<Record<string, ReaderAction>> = {
   "save-article": (view) => {
     void view.actionSaveCurrentArticle();
   },
+  "delete-article": (view) => view.actionDeleteArticle(),
   "mark-read-next": (view) => {
     void view.actionMarkReadAndNext();
   },

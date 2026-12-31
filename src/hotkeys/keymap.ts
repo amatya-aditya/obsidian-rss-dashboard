@@ -256,6 +256,14 @@ export const KEYMAP: readonly KeyBinding[] = [
     help: [HELP_DASHBOARD, HELP_ARTICLE],
   },
   {
+    id: "delete-article",
+    key: "d",
+    shift: false,
+    contexts: DR,
+    repeat: false,
+    help: [HELP_DASHBOARD, HELP_ARTICLE],
+  },
+  {
     id: "mark-read-next",
     key: ",",
     shift: false,
