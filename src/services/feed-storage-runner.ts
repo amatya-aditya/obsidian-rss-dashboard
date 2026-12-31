@@ -547,10 +547,7 @@ export async function persistFeedStorage(
     isV2: settings.storageMode === "vault-shards-v2",
   };
   const { mergedFeedIds } = shardContext;
-  const { changed, unchanged, currentFeedIds } = splitByShardChange(
-    shardContext,
-    host,
-  );
+  const { changed, unchanged } = splitByShardChange(shardContext, host);
   let shardWriteCount = await writeFeedShards(changed, shardContext, host);
 
   if (storageFolderChanged && host.state.lastStorageFolderPath) {
@@ -563,14 +560,11 @@ export async function persistFeedStorage(
 
   let shardDeleteCount = await deleteRemovedFeedShards(
     normalizedStorageFolder,
-    currentFeedIds,
+    settings,
     Boolean(options.replacesFeedList),
     host,
   );
-  shardDeleteCount += await deleteOrphanShardsOnRemovalArrival(
-    currentFeedIds,
-    host,
-  );
+  shardDeleteCount += await deleteOrphanShardsOnRemovalArrival(settings, host);
 
   const persistedSettings = host.createPersistedSettings(settings);
   const metadataJson = JSON.stringify(persistedSettings, null, 2);
@@ -667,21 +661,18 @@ function splitByShardChange(
 ): {
   changed: StoredFeed[];
   unchanged: StoredFeed[];
-  currentFeedIds: Set<string>;
 } {
   const changed: StoredFeed[] = [];
   const unchanged: StoredFeed[] = [];
-  const currentFeedIds = new Set<string>();
   for (const feed of context.settings.feeds) {
     if (!feed.feedId) continue;
-    currentFeedIds.add(feed.feedId);
     const isUnchanged =
       !context.forceAllShards &&
       host.state.lastPersistedShardJsonByFeedId.get(feed.feedId) ===
         createComparableFeedShardJson(feed, context.isV2);
     (isUnchanged ? unchanged : changed).push(feed as StoredFeed);
   }
-  return { changed, unchanged, currentFeedIds };
+  return { changed, unchanged };
 }
 
 /** The feeds whose articles did not change, but whose file is gone or broken. */
@@ -873,15 +864,23 @@ async function loadUnseenShard(
   return true;
 }
 
+/**
+ * Asked at the moment of deciding: saves can overlap, so a feed added while
+ * this one was writing may already have its file from a later save.
+ */
+function isListedFeed(settings: RssDashboardSettings, feedId: string): boolean {
+  return settings.feeds.some((feed) => feed.feedId === feedId);
+}
+
 async function deleteRemovedFeedShards(
   normalizedStorageFolder: string,
-  currentFeedIds: Set<string>,
+  settings: RssDashboardSettings,
   replacesFeedList: boolean,
   host: FeedStorageRunnerHost,
 ): Promise<number> {
   let shardDeleteCount = 0;
   for (const previousFeedId of host.state.lastPersistedShardJsonByFeedId.keys()) {
-    if (currentFeedIds.has(previousFeedId)) {
+    if (isListedFeed(settings, previousFeedId)) {
       continue;
     }
 
@@ -910,14 +909,14 @@ async function deleteRemovedFeedShards(
  * is left alone; it is an unrecognized shard for the health check (#318).
  */
 async function deleteOrphanShardsOnRemovalArrival(
-  currentFeedIds: ReadonlySet<string>,
+  settings: RssDashboardSettings,
   host: FeedStorageRunnerHost,
 ): Promise<number> {
   let shardDeleteCount = 0;
   const baselines = host.state.removedFeedShardBaselines;
   for (const [feedId, baseline] of [...baselines]) {
     baselines.delete(feedId);
-    if (currentFeedIds.has(feedId)) {
+    if (isListedFeed(settings, feedId)) {
       continue;
     }
     try {
