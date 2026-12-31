@@ -35,6 +35,7 @@ import {
   colorRgb,
   colorWithOpacity,
 } from "../utils/tag-colors";
+import { getDefaultItemLimit } from "../utils/mobile-settings";
 
 /**
  * Default target folder for every feed created by a starred-article import.
@@ -1326,6 +1327,7 @@ export class ImportStarredModal extends AccessibleModal {
         folder: this.newFeedFolder,
         siteUrl: newFeedGroup.siteUrl,
       });
+      feed.maxItemsLimit = getDefaultItemLimit(this.plugin.settings);
 
       if (feed.folder) {
         await this.plugin.ensureFolderExists(feed.folder, {

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as obsidian from "obsidian";
+import { Platform } from "obsidian";
 import { readFileSync } from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -521,6 +522,44 @@ describe("ImportStarredModal", () => {
     expect(settings).toEqual(before);
     expect(plugin.saveSettings).not.toHaveBeenCalled();
   });
+  it.each([
+    [200, 50],
+    [0, 0],
+  ])(
+    "gives a new feed the phone's item limit when the shared limit is %i: %i (#2287)",
+    async (maxItems, expected) => {
+      const wasMobile = Platform.isMobile;
+      Platform.isMobile = true;
+      try {
+        const settings = cloneSettings();
+        settings.maxItems = maxItems;
+        settings.feeds = [];
+        const modal = new ImportStarredModal(
+          createMockApp(),
+          createTestPlugin(settings) as unknown as ConstructorParameters<
+            typeof ImportStarredModal
+          >[1],
+        ) as unknown as TestModal;
+        modal.open();
+        await modal.handleFileSelection(
+          new File([readFixture()], "starred.json"),
+        );
+        modal.contentEl
+          .querySelector<HTMLButtonElement>(
+            ".rss-dashboard-modal-buttons .rss-dashboard-primary-button",
+          )!
+          .click();
+        await flushPromises();
+
+        expect(settings.feeds.length).toBeGreaterThan(0);
+        for (const feed of settings.feeds) {
+          expect(feed.maxItemsLimit).toBe(expected);
+        }
+      } finally {
+        Platform.isMobile = wasMobile;
+      }
+    },
+  );
 
   it("creates the missing source feed, assigns it to the default folder, and inserts its starred item immediately without waiting on the fetch, when the metadata-refresh toggle is on", async () => {
     const app = createMockApp();

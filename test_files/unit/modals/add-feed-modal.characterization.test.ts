@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as obsidian from "obsidian";
+import { Platform } from "obsidian";
 import { AddFeedModal } from "../../../src/modals/feed-manager/add-feed-modal";
 import * as feedPreviewLoader from "../../../src/modals/feed-manager/feed-preview-loader";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
@@ -333,6 +334,41 @@ describe("AddFeedModal feed options (characterization)", () => {
     expect(getSelect(zero.contentEl, "Auto-delete").value).toBe("0");
     expect(getSelect(zero.contentEl, "Max items").value).toBe("0");
   });
+
+  it.each([
+    { shared: 200, typed: null, saved: 50 },
+    { shared: 0, typed: null, saved: 0 },
+    { shared: 200, typed: "500", saved: 500 },
+    { shared: 200, typed: "0", saved: 0 },
+  ])(
+    "on a phone with a shared limit of $shared, saves $saved when $typed is chosen (#2287)",
+    async ({ shared, typed, saved }) => {
+      const wasMobile = Platform.isMobile;
+      Platform.isMobile = true;
+      try {
+        const onAdd: OnAddFn = vi.fn(async () => true);
+        const modal = createModal(onAdd, {
+          settings: { defaultAutoDeleteDuration: 30, maxItems: shared },
+        });
+        typeUrl(modal, "https://example.com/feed.xml");
+        if (typed !== null) {
+          changeSelect(getSelect(modal.contentEl, "Max items"), typed);
+        }
+        const titleInput = getTextInput(modal.contentEl, "Title");
+        titleInput.value = "Feed";
+        titleInput.dispatchEvent(new Event("input"));
+
+        getButton(modal.contentEl, "Add feed").click();
+        await flushPromises();
+
+        expect(onAdd).toHaveBeenCalledWith(
+          expect.objectContaining({ maxItemsLimit: saved }),
+        );
+      } finally {
+        Platform.isMobile = wasMobile;
+      }
+    },
+  );
 
   it("lists the expected auto delete and max items options", () => {
     const modal = createModal();
