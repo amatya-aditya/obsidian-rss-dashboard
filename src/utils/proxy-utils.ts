@@ -52,3 +52,34 @@ export function resolveProxyPrefixes(
     (proxy) => !options.rawBodyOnly || proxy.relaysRawBody !== false,
   ).map((proxy) => proxy.url);
 }
+
+export type FeedFetchProxyConfig = {
+  enabled: boolean;
+  url: string;
+};
+
+export type FeedFetchProxyOption = boolean | FeedFetchProxyConfig;
+
+/**
+ * What the proxy settings allow a feed request to use: `true` for the built-in
+ * list (`auto`), `false` for no proxy (switched off, or none chosen), or the
+ * one proxy the user selected, which is then the only one contacted (#2112).
+ */
+export function feedProxyFromSettings(settings: {
+  corsProxyEnabled?: boolean;
+  corsProxyUrl?: string;
+}): FeedFetchProxyOption {
+  const url = (settings.corsProxyUrl ?? AUTO_PROXY_URL).trim();
+  if (settings.corsProxyEnabled === false || url === "") return false;
+  return url === AUTO_PROXY_URL ? true : { enabled: true, url };
+}
+
+/**
+ * The address that asks the proxy at `prefix` for `targetUrl`. The target is
+ * encoded, except for Isomorphic-Git, which reads it from its own path.
+ */
+export function proxiedUrl(prefix: string, targetUrl: string): string {
+  return prefix.includes("cors.isomorphic-git.org")
+    ? `${prefix}${targetUrl}`
+    : `${prefix}${encodeURIComponent(targetUrl)}`;
+}

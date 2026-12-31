@@ -12,7 +12,13 @@ import {
   FEED_REFRESH_RENDER_THROTTLE_MS,
   FeedOperationTracker,
 } from "../../../src/services/feed-operation-tracker";
-import type { FeedRefreshState } from "../../../src/types/types";
+import { FeedRefreshRunner } from "../../../src/services/feed-refresh-runner";
+import type { PreviewImageCache } from "../../../src/services/preview-image-cache";
+import type { FeedParser } from "../../../src/services/feed-parser";
+import type {
+  FeedRefreshState,
+  RssDashboardSettings,
+} from "../../../src/types/types";
 
 /**
  * A refresh run's status ticks update open sidebars in place, so they never
@@ -145,5 +151,121 @@ describe("FeedOperationTracker soft timeout", () => {
     await expect(soft.promise).resolves.toBe("cancelled");
     expect(vi.getTimerCount()).toBe(0);
     expect(removeListener).toHaveBeenCalledWith("abort", expect.any(Function));
+  });
+});
+
+/** An import replaces the feeds, so no feed operation may run beside it (#2284). */
+describe("FeedOperationTracker pause", () => {
+  let tracker: FeedOperationTracker;
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    tracker = new FeedOperationTracker(App.createMock(), {
+      activeRefreshState: new Map<string, FeedRefreshState>(),
+      renderStatus: vi.fn().mockResolvedValue(undefined),
+      renderSidebar: vi.fn().mockResolvedValue(undefined),
+      renderSidebarStatus: vi.fn().mockResolvedValue(undefined),
+      onCancelled: () => {},
+    });
+  });
+
+  afterEach(() => tracker.dispose());
+
+  async function isSettled(promise: Promise<void>): Promise<boolean> {
+    let settled = false;
+    void promise.then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    return settled;
+  }
+
+  it("stops every running operation and waits for each to finish", async () => {
+    const batch = tracker.startBatch(2, false);
+    const single = tracker.trackOperation();
+
+    const { idle } = tracker.pause();
+    expect(batch?.aborted).toBe(true);
+    expect(tracker.isCancelled).toBe(true);
+    expect(single.signal.aborted).toBe(true);
+
+    await tracker.end(batch!);
+    expect(await isSettled(idle)).toBe(false);
+    single.release();
+    expect(await isSettled(idle)).toBe(true);
+  });
+
+  it("keeps a newer operation running when an older one ends late", async () => {
+    const first = tracker.begin(1)!;
+    tracker.markIdle();
+    const second = tracker.begin(1)!;
+
+    await tracker.end(first);
+    expect(tracker.isRunning).toBe(true);
+    expect(tracker.isCancellable).toBe(true);
+
+    const { idle } = tracker.pause();
+    expect(second.aborted).toBe(true);
+    await tracker.end(second);
+    expect(await isSettled(idle)).toBe(true);
+  });
+
+  it("goes idle after a new batch starts while a refresh is still redrawing", async () => {
+    let showView: () => void = () => {};
+    const redraw = new Promise<null>((resolve) => {
+      showView = () => resolve(null);
+    });
+    let viewRequests = 0;
+    const runner = new FeedRefreshRunner({
+      feedOperationTracker: tracker,
+      previewImageCache: {} as PreviewImageCache,
+      getSettings: () => ({ feeds: [] }) as unknown as RssDashboardSettings,
+      getFeedParser: () => undefined as unknown as FeedParser,
+      getBackgroundImportService: () => undefined,
+      getAutoRefreshScheduler: () => null,
+      saveSettings: async () => {},
+      clearFeedShardHealth: () => {},
+      // The first request draws the running state; the second follows
+      // the save, after the lock is released.
+      getActiveDashboardView: () =>
+        ++viewRequests === 1 ? Promise.resolve(null) : redraw,
+      announce: () => {},
+      refreshFeeds: async () => {},
+    });
+    const run = (
+      runner as unknown as {
+        refreshFeedBatch: (
+          feeds: never[],
+          text: string,
+          intent: string,
+          timeouts: Map<string, number>,
+        ) => Promise<void>;
+      }
+    ).refreshFeedBatch([], "no feeds", "manual", new Map());
+    await vi.waitFor(() => expect(viewRequests).toBe(2));
+
+    const next = tracker.startBatch(1, true)!;
+    showView();
+    await run;
+    expect(tracker.isRunning).toBe(true);
+
+    const { idle } = tracker.pause();
+    await tracker.end(next);
+    expect(await isSettled(idle)).toBe(true);
+  });
+
+  it("refuses new operations until every pause has resumed", () => {
+    const first = tracker.pause();
+    const second = tracker.pause();
+    first.resume();
+    first.resume();
+
+    expect(tracker.begin(1)).toBeNull();
+    expect(tracker.startBatch(1, true)).toBeUndefined();
+    expect(tracker.trackOperation().signal.aborted).toBe(true);
+
+    second.resume();
+    expect(tracker.begin(1)).not.toBeNull();
   });
 });

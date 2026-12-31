@@ -12,6 +12,7 @@ import {
   applyTagsToItems,
   removeTagsFromItemsByName,
 } from "../../services/tag-applier";
+import { getDefaultItemLimit } from "../../utils/mobile-settings";
 import { resolveTagObjects } from "../../utils/tag-resolver";
 import { applyFeedRetentionLimits } from "../../services/feed-parser/feed-retention.js";
 
@@ -38,6 +39,9 @@ export interface EditFeedSaveHost {
   readonly articleContentFirst: ArticleContentFirst | undefined;
   readonly customTemplate: string;
   readonly feedKeywordRules: FeedKeywordRulesSettings;
+  /** Takes over what synced files changed on the feed (#2240). */
+  takeSyncedFields(): void;
+  checkFeedExists(): boolean;
   close(): void;
   onSave(): void;
 }
@@ -46,10 +50,10 @@ interface PreviousFeedValues {
   oldTitle: string;
   previousAutoDeleteDuration: number;
   previousFeedEncoding: FeedEncoding;
-  finalFolder: string;
 }
 
-export async function saveEditedFeed(host: EditFeedSaveHost): Promise<void> {
+/** Saves the window's fields; false when the window stays open instead. */
+export async function saveEditedFeed(host: EditFeedSaveHost): Promise<boolean> {
   // --- Determine if customTags changed ---
   const tagsChanged =
     host.customTags.length !== host.originalCustomTags.length ||
@@ -57,14 +61,18 @@ export async function saveEditedFeed(host: EditFeedSaveHost): Promise<void> {
 
   if (tagsChanged) {
     const proceed = await confirmCustomTagChange(host);
-    if (!proceed) return;
+    if (!proceed) return false;
+  }
+
+  const finalFolder = host.folderInput?.value || host.folder;
+  if (finalFolder) {
+    await host.plugin.ensureFolderExists(finalFolder);
+    // Synced files can load while the folder is created.
+    if (!host.checkFeedExists()) return false;
+    host.takeSyncedFields();
   }
 
   const previous = applyIdentityFields(host);
-
-  if (previous.finalFolder) {
-    await host.plugin.ensureFolderExists(previous.finalFolder);
-  }
 
   const newMaxItemsLimit = applyOptionFields(host, previous.oldTitle);
   const didAutoDeleteDurationChange =
@@ -84,6 +92,7 @@ export async function saveEditedFeed(host: EditFeedSaveHost): Promise<void> {
   });
   host.close();
   host.onSave();
+  return true;
 }
 
 /** Asks how to apply the tag change; false means the user cancelled the save. */
@@ -98,6 +107,9 @@ async function confirmCustomTagChange(
   if (result === "cancel_save") {
     return false;
   }
+  // Synced files can load while the question is open.
+  if (!host.checkFeedExists()) return false;
+  host.takeSyncedFields();
 
   if (result === "apply_existing") {
     const oldSet = new Set(host.originalCustomTags);
@@ -135,7 +147,6 @@ function applyIdentityFields(host: EditFeedSaveHost): PreviousFeedValues {
     oldTitle,
     previousAutoDeleteDuration,
     previousFeedEncoding,
-    finalFolder,
   };
 }
 
@@ -152,7 +163,7 @@ function applyOptionFields(host: EditFeedSaveHost, oldTitle: string): number {
 
   const newMaxItemsLimit = Number.isFinite(host.maxItemsLimit)
     ? host.maxItemsLimit
-    : host.plugin.settings.maxItems;
+    : getDefaultItemLimit(host.plugin.settings);
 
   host.feed.maxItemsLimit = newMaxItemsLimit;
   host.feed.scanInterval = host.scanInterval;

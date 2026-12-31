@@ -132,7 +132,10 @@ import {
   getManualTagUpdates,
 } from "../utils/tag-utils";
 import { resolveItemExternalUrl } from "../utils/item-url-utils";
-import { buildArticleEmptyStateContext } from "../utils/filter-detection";
+import {
+  buildArticleEmptyStateContext,
+  type FilterContext,
+} from "../utils/filter-detection";
 import {
   formatRefreshStatusTime,
   getFailingFeeds,
@@ -142,10 +145,16 @@ import {
   type RefreshStatusScope,
 } from "../utils/refresh-status";
 import { getFeedErrorDetail } from "../utils/feed-error";
+import { findLiveFeed } from "../utils/live-feed";
 import { RefreshDetailsModal } from "../modals/refresh-details-modal";
 import { SearchExplanationModal } from "../modals/search-explanation-modal";
 import { setupDashboardHotkeys } from "../hotkeys/dashboard-hotkeys";
 import { withBindingHint } from "../hotkeys/keymap";
+import {
+  getGlobalRefreshInterval,
+  isSidebarCollapsed,
+  toggleSidebarCollapsed,
+} from "../utils/mobile-settings";
 import { scheduleProcessMathElements } from "../utils/math-rendering";
 import {
   handleReaderMathCopy,
@@ -270,6 +279,10 @@ export class RssDashboardView extends ItemView {
   private sidebarContainer: HTMLElement | null = null;
   private scheduledRenderTimeout: number | null = null;
   private isRenderInProgress = false;
+  /** Set by drawAroundOpenArticle(), so an open article stays as it is. */
+  private keepsOpenArticle = false;
+  /** The article that the inline Reader on screen was drawn for. */
+  private drawnInlineArticle: FeedItem | null = null;
   private hasPendingRender = false;
   private pendingArticleScroll: PendingArticleScroll | null = null;
   /** Counts renders, so a snapshot cannot outlive the render it was taken for. */
@@ -1393,9 +1406,12 @@ export class RssDashboardView extends ItemView {
       return;
     }
 
-    this.closeInlineTagsDropdown();
-    this.closeInlineReaderFormatPortal(true);
-    this.articleRenderer?.cancelPendingDisplay();
+    const openReader = this.keepsOpenArticle ? this.findOpenReader() : null;
+    if (!openReader) {
+      this.closeInlineTagsDropdown();
+      this.closeInlineReaderFormatPortal(true);
+      this.articleRenderer?.cancelPendingDisplay();
+    }
     this.isRenderInProgress = true;
     this.renderGeneration += 1;
 
@@ -1413,7 +1429,7 @@ export class RssDashboardView extends ItemView {
       }
       this.clearCardLayoutRefreshTimeout();
 
-      if (this.settings.sidebarCollapsed) {
+      if (isSidebarCollapsed(this.settings)) {
         this.containerEl.addClass("sidebar-collapsed");
       } else {
         this.containerEl.removeClass("sidebar-collapsed");
@@ -1435,6 +1451,11 @@ export class RssDashboardView extends ItemView {
         };
         this.sidebar["settings"] = this.settings;
         this.sidebar.render();
+      }
+
+      if (openReader) {
+        this.updateOpenReader();
+        return;
       }
 
       const container = this.containerEl.children[1];
@@ -1467,14 +1488,8 @@ export class RssDashboardView extends ItemView {
       markMainLandmark(contentContainer);
 
       const feedsByUrl = this.buildFeedUrlIndex();
-      const scopedArticles = this.getUnfilteredArticles(feedsByUrl);
-      const articlesIgnoringAge = scopedArticles.filter((item) =>
-        this.matchesFilters(item, { ignoreAgeFilter: true }),
-      );
-      const allFilteredArticles = this.getFilteredArticles(feedsByUrl);
-      // Must run after getFilteredArticles() so counts reflect the active view,
-      // and before renderFilterSubheader() which reads this.highlightMatchCounts.
-      this.computeHighlightMatchCounts(allFilteredArticles);
+      const { scopedArticles, articlesIgnoringAge, allFilteredArticles } =
+        this.collectArticleResults(feedsByUrl);
 
       if (this.inlineArticle) {
         this.renderInlineArticle(contentContainer);
@@ -1498,6 +1513,41 @@ export class RssDashboardView extends ItemView {
     }
   }
 
+  /** The header of the inline Reader on screen, if it shows the open article. */
+  private findOpenReader(): HTMLElement | null {
+    if (!this.inlineArticle || this.inlineArticle !== this.drawnInlineArticle) {
+      return null;
+    }
+    return this.containerEl.querySelector<HTMLElement>(
+      ".rss-inline-reader-pane > .inline-reader-header",
+    );
+  }
+
+  /**
+   * Brings the buttons around the open article up to date. The
+   * article itself stays: drawing it again would fetch its page again, go back
+   * to the RSS version and lose the reading position (#2406).
+   */
+  private updateOpenReader(): void {
+    if (!this.inlineArticle) return;
+    const { read, starred, tags, saved } = this.inlineArticle;
+    this.syncInlineReaderState({ read, starred, tags });
+    this.applyInlineReaderSaveState(Boolean(saved));
+    this.applyInlineReaderFormat();
+  }
+
+  private collectArticleResults(feedsByUrl = this.buildFeedUrlIndex()) {
+    const scopedArticles = this.getUnfilteredArticles(feedsByUrl);
+    const articlesIgnoringAge = scopedArticles.filter((item) =>
+      this.matchesFilters(item, { ignoreAgeFilter: true }),
+    );
+    const allFilteredArticles = this.getFilteredArticles(feedsByUrl);
+    // Must run after getFilteredArticles() so counts reflect the active view,
+    // and before renderFilterSubheader() which reads this.highlightMatchCounts.
+    this.computeHighlightMatchCounts(allFilteredArticles);
+    return { scopedArticles, articlesIgnoringAge, allFilteredArticles };
+  }
+
   private renderArticleResults(
     contentContainer: HTMLElement,
     allFilteredArticles: FeedItem[],
@@ -1515,13 +1565,7 @@ export class RssDashboardView extends ItemView {
       allFilteredArticles,
       articlesForPage,
     );
-    this.renderFilterSubheader(contentContainer, searchMatchCount);
-    this.announceArticleSearchResults(searchMatchCount);
-    if (this.articleSelectionMode) {
-      this.renderArticleSelectionBar(contentContainer);
-    } else if (this.pendingTagRemovalUndo) {
-      this.renderArticleUndoBar(contentContainer);
-    }
+    this.renderResultsSummary(contentContainer, searchMatchCount);
 
     const articlesContainer = contentContainer.createDiv({
       cls: "rss-dashboard-articles",
@@ -1547,14 +1591,11 @@ export class RssDashboardView extends ItemView {
       this.app,
     );
 
-    const emptyStateContext = buildArticleEmptyStateContext({
-      visibleCount: allFilteredArticles.length,
-      scopedCount: scopedArticles.length,
-      availableBeforeAgeFilterCount: articlesIgnoringAge.length,
-      viewFilterReasonLabel: this.getViewFilterReasonLabel(),
-      articleFilter: this.settings.articleFilter,
-      refreshDiagnostics: this.currentFeed?.lastRefreshDiagnostics,
-    });
+    const emptyStateContext = this.buildEmptyStateContext(
+      allFilteredArticles,
+      scopedArticles,
+      articlesIgnoringAge,
+    );
     if (
       this.appliedArticleSearchScope === "all" &&
       isArticleSearchActive(this.appliedArticleSearchQuery)
@@ -1578,6 +1619,35 @@ export class RssDashboardView extends ItemView {
 
     this.updateRefreshButtonText();
     this.setupSidebarResize();
+  }
+
+  /** Renders the filter status bar and selection or undo bar above the list. */
+  private renderResultsSummary(
+    container: HTMLElement,
+    searchMatchCount: number | undefined,
+  ): void {
+    this.renderFilterSubheader(container, searchMatchCount);
+    this.announceArticleSearchResults(searchMatchCount);
+    if (this.articleSelectionMode) {
+      this.renderArticleSelectionBar(container);
+    } else if (this.pendingTagRemovalUndo) {
+      this.renderArticleUndoBar(container);
+    }
+  }
+
+  private buildEmptyStateContext(
+    allFilteredArticles: FeedItem[],
+    scopedArticles: FeedItem[],
+    articlesIgnoringAge: FeedItem[],
+  ): FilterContext {
+    return buildArticleEmptyStateContext({
+      visibleCount: allFilteredArticles.length,
+      scopedCount: scopedArticles.length,
+      availableBeforeAgeFilterCount: articlesIgnoringAge.length,
+      viewFilterReasonLabel: this.getViewFilterReasonLabel(),
+      articleFilter: this.settings.articleFilter,
+      refreshDiagnostics: this.currentFeed?.lastRefreshDiagnostics,
+    });
   }
 
   private getCurrentPageResults(allFilteredArticles: FeedItem[]) {
@@ -1721,10 +1791,7 @@ export class RssDashboardView extends ItemView {
         this.actionMarkAllAsUnread();
       },
       onSelectArticles: () => this.enterArticleSelectionMode(),
-      showSelectArticles:
-        !this.articleSelectionMode &&
-        this.getEligibleSelectionTag() !== null &&
-        this.getSelectableLoadedArticles().length > 0,
+      showSelectArticles: this.canSelectArticles(),
       isArticleSelectionMode: () => this.articleSelectionMode,
       isArticleSelected: (article) =>
         this.selectedArticleKeys.has(this.articleSelectionKey(article)),
@@ -1745,11 +1812,62 @@ export class RssDashboardView extends ItemView {
     if (!isArticleSearchActive(this.appliedArticleSearchQuery)) return;
     this.appliedArticleSearchQuery = "";
     this.articleRegexSearchMatchKeys = null;
-    this.articleSearchFeedback = null;
-    this.articleSearchQuery = "";
     this.setCurrentPageState(1);
     if (this.articleSelectionMode) this.clearArticleSelection();
-    this.renderAfterSearchControlChange();
+    this.renderClearedArticleSearch();
+  }
+
+  /**
+   * Shows the unsearched results around the mounted article header. A full
+   * render would replace the search field while the person is typing in it, and
+   * the new one refuses focus until its menu has faded in, so keys pressed
+   * meanwhile were lost (#2094).
+   */
+  private renderClearedArticleSearch(): void {
+    const articlesContainer = this.containerEl.querySelector<HTMLElement>(
+      ".rss-dashboard-content > .rss-dashboard-articles",
+    );
+    const contentContainer = articlesContainer?.parentElement;
+    if (!this.articleList || !articlesContainer || !contentContainer) {
+      this.renderAfterSearchControlChange();
+      return;
+    }
+
+    const { scopedArticles, articlesIgnoringAge, allFilteredArticles } =
+      this.collectArticleResults();
+    const { pagination, articlesForPage } =
+      this.getCurrentPageResults(allFilteredArticles);
+
+    contentContainer
+      .querySelectorAll(
+        ":scope > .rss-dashboard-filter-subheader, :scope > .rss-dashboard-selection-bar, :scope > .rss-dashboard-undo-bar",
+      )
+      .forEach((element) => element.remove());
+    const summary = contentContainer.createDiv();
+    this.renderResultsSummary(summary, undefined);
+    articlesContainer.before(...Array.from(summary.children));
+    summary.remove();
+
+    this.articleList.showClearedSearch({
+      articles: articlesForPage,
+      currentPage: pagination.currentPage,
+      totalPages: pagination.totalPages,
+      totalArticles: allFilteredArticles.length,
+      emptyStateContext: this.buildEmptyStateContext(
+        allFilteredArticles,
+        scopedArticles,
+        articlesIgnoringAge,
+      ),
+      showSelectArticles: this.canSelectArticles(),
+    });
+  }
+
+  private canSelectArticles(): boolean {
+    return (
+      !this.articleSelectionMode &&
+      this.getEligibleSelectionTag() !== null &&
+      this.getSelectableLoadedArticles().length > 0
+    );
   }
 
   private updateArticleSearchScope(scope: ArticleSearchScope): void {
@@ -2768,7 +2886,7 @@ export class RssDashboardView extends ItemView {
 
     return getRefreshStatus({
       feeds,
-      globalIntervalMinutes: this.settings.refreshInterval,
+      globalIntervalMinutes: getGlobalRefreshInterval(this.settings),
       globalCompletionAt: this.settings.lastGlobalRefreshCompletedAt,
       activeFeedUrls: new Set(this.plugin.activeRefreshState?.keys() ?? []),
       scope,
@@ -3613,13 +3731,14 @@ export class RssDashboardView extends ItemView {
   }
 
   private handleDeleteFeed(feed: Feed): void {
+    const live = findLiveFeed(this.plugin.settings.feeds, feed) ?? feed;
     this.plugin.settings.feeds = this.plugin.settings.feeds.filter(
-      (f: Feed) => f !== feed,
+      (f: Feed) => f !== live,
     );
-    void this.plugin.removeCachedImagesForDeletedFeed(feed);
+    void this.plugin.removeCachedImagesForDeletedFeed(live);
     void this.plugin.saveSettings();
 
-    if (this.currentFeed === feed) {
+    if (this.currentFeed === feed || this.currentFeed === live) {
       this.currentFeed = null;
     }
     // Drop the deleted feed from a multi-selection so the header title
@@ -3977,7 +4096,7 @@ export class RssDashboardView extends ItemView {
       this.closeMobileSidebarModal();
     }
 
-    this.render();
+    this.drawAroundOpenArticle(() => this.render());
   }
 
   /** Applies the Card press animation setting without a re-render (#1727). */
@@ -3990,8 +4109,7 @@ export class RssDashboardView extends ItemView {
       this.openMobileSidebar();
       return;
     }
-    this.settings.sidebarCollapsed = !this.settings.sidebarCollapsed;
-    void this.plugin.saveSettings();
+    if (toggleSidebarCollapsed(this.settings)) void this.plugin.saveSettings();
     this.applySidebarCollapsedState();
   }
 
@@ -4002,7 +4120,7 @@ export class RssDashboardView extends ItemView {
   private applySidebarCollapsedState(): void {
     this.containerEl.toggleClass(
       "sidebar-collapsed",
-      this.settings.sidebarCollapsed,
+      isSidebarCollapsed(this.settings),
     );
     this.applySidebarWidth();
   }
@@ -5151,7 +5269,7 @@ export class RssDashboardView extends ItemView {
     this.sidebar["settings"] = this.settings;
     this.sidebar.render();
 
-    if (this.sidebarContainer && !this.settings.sidebarCollapsed) {
+    if (this.sidebarContainer && !isSidebarCollapsed(this.settings)) {
       this.applySidebarWidth();
       this.setupSidebarResize();
     }
@@ -5184,10 +5302,22 @@ export class RssDashboardView extends ItemView {
     // alone, because pulling it back into the search field would raise a phone's
     // keyboard with no gesture to explain it (#1977).
     const menuWasOpen = this.isArticleSearchMenuOpen();
-    this.renderPreservingArticleScroll(undefined, true);
+    this.drawAroundOpenArticle(() =>
+      this.renderPreservingArticleScroll(undefined, true),
+    );
     // render() draws only the inline sidebar; an open drawer has its own (#2220).
     this.mobileSidebarModal?.refreshSidebar(this.currentSidebarOptions());
     if (menuWasOpen) this.reopenArticleSearchMenu();
+  }
+
+  /** Runs a redraw nobody asked for; an open article stays (#2406, #2410). */
+  private drawAroundOpenArticle(draw: () => void): void {
+    this.keepsOpenArticle = true;
+    try {
+      draw();
+    } finally {
+      this.keepsOpenArticle = false;
+    }
   }
 
   private captureArticleScrollSnapshot(): ArticleScrollSnapshot | null {
@@ -5383,7 +5513,7 @@ export class RssDashboardView extends ItemView {
   private applySidebarWidth(): void {
     if (!this.sidebarContainer) return;
 
-    if (!this.settings.sidebarCollapsed) {
+    if (!isSidebarCollapsed(this.settings)) {
       const width = this.settings.sidebarWidth || 310;
       // Drive width/min-width via CSS custom property — avoids direct style.width/minWidth
       setCssProps(this.sidebarContainer, {
@@ -6089,6 +6219,7 @@ export class RssDashboardView extends ItemView {
     }
 
     const portal = createReaderFormatPortal({
+      app: this.app,
       anchor,
       format: this.getInlineReaderFormat(),
       defaults: DEFAULT_SETTINGS.readerFormat,
@@ -6270,6 +6401,7 @@ export class RssDashboardView extends ItemView {
   }
 
   private renderInlineArticle(container: HTMLElement): void {
+    this.drawnInlineArticle = this.inlineArticle;
     container.addClass("rss-inline-reader-pane");
     const header = container.createDiv({
       cls: "rss-reader-header inline-reader-header",

@@ -429,6 +429,32 @@ describe("Sidebar row interactions (characterization)", () => {
       expect(feed).toBe(settings.feeds[0]);
     });
 
+    it.each([
+      ["after the timer", 600],
+      ["before the timer", 400],
+    ])(
+      "opens one menu when Android's own contextmenu arrives %s (#2208)",
+      (_name, at) => {
+        vi.useFakeTimers();
+        build();
+        const row = feedRow("https://a.test/feed");
+        row.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            bubbles: true,
+            pointerType: "touch",
+          }),
+        );
+
+        vi.advanceTimersByTime(at);
+        row.dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+        );
+        vi.advanceTimersByTime(1000);
+
+        expect(spies.showFeedContextMenu).toHaveBeenCalledTimes(1);
+      },
+    );
+
     it("does not open the menu when the press ends, is cancelled or moves before 500 ms, or is a mouse press", () => {
       vi.useFakeTimers();
       build();

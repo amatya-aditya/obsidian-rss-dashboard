@@ -25,9 +25,10 @@ import {
   MAX_CONCURRENT_FETCHES,
   TIMED_OUT_MESSAGE,
 } from "./feed-timeout";
-import { mergeFeedHistoryItems } from "./feed-parser/feed-retention";
+import { mergeFirstFetchItems } from "./starred-import-merge";
 import { globalFetchSemaphore } from "./feed-parser/fetch-semaphore";
 import type { ImportBatchSummary } from "./import-announcements";
+import { getDefaultItemLimit } from "../utils/mobile-settings";
 import { setCssProps } from "../utils/platform-utils";
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -76,7 +77,7 @@ export interface BackgroundImportServiceDeps {
   addStatusBarItem: () => HTMLElement;
   beginGlobalOperation?: (total: number) => AbortSignal | null;
   updateGlobalOperationProgress?: (completed: number, total: number) => void;
-  endGlobalOperation?: () => Promise<void>;
+  endGlobalOperation?: (signal: AbortSignal) => Promise<void>;
   isGlobalOperationCancelled?: () => boolean;
   onFeedImported?: (feed: Feed) => void;
   onImportQueueDrained?: (summary: ImportBatchSummary) => void;
@@ -106,7 +107,7 @@ export class BackgroundImportService {
     completed: number,
     total: number,
   ) => void;
-  private readonly endGlobalOperation?: () => Promise<void>;
+  private readonly endGlobalOperation?: (signal: AbortSignal) => Promise<void>;
   private readonly isGlobalOperationCancelled?: () => boolean;
   private readonly onFeedImported?: (feed: Feed) => void;
   private readonly onImportQueueDrained?: (summary: ImportBatchSummary) => void;
@@ -334,12 +335,20 @@ export class BackgroundImportService {
     };
   }
 
+  /**
+   * Gives up the global operation this service started, before ending it, so
+   * one started while it ends stays owned.
+   */
+  private takeOwnedOperation(): AbortSignal | null {
+    if (!this.ownsGlobalOperation) return null;
+    this.ownsGlobalOperation = false;
+    return this.backgroundImportSignal;
+  }
+
   private async cleanupGlobalOperationOnError(): Promise<void> {
-    if (this.ownsGlobalOperation && this.endGlobalOperation) {
-      this.ownsGlobalOperation = false;
-      this.backgroundImportSignal = null;
-      await this.endGlobalOperation();
-    }
+    const signal = this.takeOwnedOperation();
+    this.backgroundImportSignal = null;
+    if (signal) await this.endGlobalOperation?.(signal);
   }
 
   private async processCandidates(
@@ -475,9 +484,9 @@ export class BackgroundImportService {
           this.saveSettingsWithMode(this.getPersistModeForBackgroundImport()),
         render: async () => {
           const view = await this.getView();
-          if (view) {
-            view.render();
-          }
+          // refresh() keeps an open article as it is (#2410).
+          if (view?.refresh) view.refresh();
+          else view?.render();
         },
         onDrained: () =>
           this.onImportQueueDrained?.({
@@ -521,12 +530,9 @@ export class BackgroundImportService {
       this.backgroundImportTimedOutCount = 0;
       this.backgroundImportLastError = undefined;
       this.backgroundImportInFlightUrls.clear();
+      const ownedSignal = this.takeOwnedOperation();
       this.backgroundImportSignal = null;
-
-      if (this.ownsGlobalOperation && this.endGlobalOperation) {
-        await this.endGlobalOperation();
-      }
-      this.ownsGlobalOperation = false;
+      if (ownedSignal) await this.endGlobalOperation?.(ownedSignal);
 
       if (this.backgroundImportQueue.length === 0) {
         this.backgroundImportPersistMode = null;
@@ -858,10 +864,10 @@ export class BackgroundImportService {
       mediaType: parsedFeed.mediaType ?? existingFeed.mediaType,
       // Articles the feed already holds stay, such as starred ones imported
       // while this fetch was still waiting.
-      items: mergeFeedHistoryItems(
+      items: mergeFirstFetchItems(
         parsedFeed.items.slice(
           0,
-          existingFeed.maxItemsLimit || settings.maxItems,
+          existingFeed.maxItemsLimit || getDefaultItemLimit(settings),
         ),
         existingFeed.items,
       ),
@@ -942,7 +948,7 @@ export class BackgroundImportService {
       maxItemsLimit:
         typeof candidate.maxItemsLimit === "number"
           ? candidate.maxItemsLimit
-          : this.getSettings().maxItems,
+          : getDefaultItemLimit(this.getSettings()),
       scanInterval:
         typeof candidate.scanInterval === "number" ? candidate.scanInterval : 0,
       excludeFromRefresh: candidate.excludeFromRefresh === true,

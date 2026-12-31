@@ -45,6 +45,7 @@ import {
 } from "./src/views/kagi-smallweb-view";
 import { ReaderView, RSS_READER_VIEW_TYPE } from "./src/views/reader-view";
 import { FeedParser } from "./src/services/feed-parser";
+import { feedProxyFromSettings } from "./src/utils/proxy-utils";
 import { ArticleSaver } from "./src/services/article-saver";
 import { BackupService } from "./src/services/backup-service";
 import { AutoBackupCoordinator } from "./src/services/auto-backup-coordinator";
@@ -64,6 +65,8 @@ import {
   type ImportDecision,
   type ImportResult,
 } from "./src/services/import-export-service";
+import { importFailureNotice } from "./src/services/import-confirmation-model";
+import { findListReplacedByMove } from "./src/services/existing-feed-list";
 import { ImportConfirmationModal } from "./src/settings/modals/import-confirmation-modal";
 import {
   saveExportToVault,
@@ -136,6 +139,10 @@ import {
   savedAssociationJournalChanges,
 } from "./src/services/article-state-journal";
 import { applyAutomaticArticleTags } from "./src/utils/tag-utils";
+import {
+  getGlobalRefreshInterval,
+  toggleSidebarCollapsed,
+} from "./src/utils/mobile-settings";
 import { ProxyCheckStore } from "./src/utils/proxy-check";
 import { registerPaletteCommands } from "./src/commands/palette-commands";
 import { VersionStatusBarFeature } from "./src/settings/version-status-bar";
@@ -373,6 +380,7 @@ export default class RssDashboardPlugin extends Plugin {
       getBackgroundImportService: () => this.backgroundImportService,
       getAutoRefreshScheduler: () => this.autoRefreshScheduler,
       saveSettings: () => this.saveSettings(),
+      settleSettingsLoad: () => this.settingsStore.settleLoadGate(),
       clearFeedShardHealth: (feed) => this.clearFeedShardHealth(feed),
       getActiveDashboardView: () => this.getActiveDashboardView(),
       announce: (message) =>
@@ -395,22 +403,21 @@ export default class RssDashboardPlugin extends Plugin {
       setSettings: (settings) => {
         this.settings = settings;
       },
-      isSettingsLoadFailed: () => this.settingsLoadFailed,
+      store: this.settingsStore,
       getFeedStorageRepository: () => this.feedStorageRepository,
       getMetadataSaveCallback: () => this.getMetadataSaveCallback(),
       saveSettings: (...args) => this.saveSettings(...args),
       migrateLegacySettings: () => this.migrateLegacySettings(),
       initializeSettingsBackedServices: () =>
         this.initializeSettingsBackedServices(),
+      runExclusiveImport: (run) => this.runExclusiveImport(run),
       refreshSettingTab: () => this.settingTab?.refresh(),
       refreshDashboardViews: async () => {
         await this.refreshDashboardViews();
         await this.applyVideoFocusMode(this.settings.media.youtubeFocusMode);
       },
-      renderDiscoverView: async () => {
-        const discoverView = await this.getActiveDiscoverView();
-        discoverView?.render();
-      },
+      renderDiscoverView: async () =>
+        (await this.getActiveDiscoverView())?.render(),
     });
   }
 
@@ -456,7 +463,7 @@ export default class RssDashboardPlugin extends Plugin {
       },
       updateGlobalOperationProgress: (completed, total) =>
         this.feedOperationTracker.updateProgress(completed, total),
-      endGlobalOperation: () => this.feedOperationTracker.end(),
+      endGlobalOperation: (signal) => this.feedOperationTracker.end(signal),
       isGlobalOperationCancelled: () => this.feedOperationTracker.isCancelled,
       onFeedImported: (feed) => this.previewImageCache.warmFeed(feed),
       onImportQueueDrained: (summary) => {
@@ -495,7 +502,7 @@ export default class RssDashboardPlugin extends Plugin {
       this.settings.availableTags,
       this.settings.media,
       () => this.settings.folders,
-      () => this.settings.corsProxyEnabled,
+      () => feedProxyFromSettings(this.settings),
       () => ({
         protectStarred: this.settings.protectStarred,
         protectSaved: this.settings.protectSaved,
@@ -530,6 +537,8 @@ export default class RssDashboardPlugin extends Plugin {
           preferences,
           kind,
         ),
+      importLegacyData: (data) =>
+        this.settingsImportApplier.applyLegacyDataImport(data),
       confirmImport: (confirmation) => this.confirmImport(confirmation),
       getUnloadedFeedCount: () => this.getUnloadedShardFeedCount(),
     });
@@ -655,7 +664,7 @@ export default class RssDashboardPlugin extends Plugin {
     if (!this.autoRefreshScheduler) {
       this.autoRefreshScheduler = new FeedRefreshScheduler({
         getFeeds: () => this.settings.feeds,
-        getGlobalIntervalMinutes: () => this.settings.refreshInterval,
+        getGlobalIntervalMinutes: () => getGlobalRefreshInterval(this.settings),
         getLastGlobalRefreshCompletedAt: () =>
           this.settings.lastGlobalRefreshCompletedAt,
         isBatchRunning: () => this.feedOperationTracker.isRunning,
@@ -857,6 +866,18 @@ export default class RssDashboardPlugin extends Plugin {
 
   public cancelGlobalRefresh(): void {
     this.feedOperationTracker.cancel();
+  }
+
+  /** Holds off feed updates while `run` imports. */
+  private async runExclusiveImport<T>(run: () => Promise<T>): Promise<T> {
+    const { idle, resume } = this.feedOperationTracker.pause();
+    try {
+      // First, because a stopped refresh still saves.
+      await idle;
+      return await run();
+    } finally {
+      resume();
+    }
   }
 
   public notifyFiltersUpdated(payload: FiltersUpdatedEventPayload): void {
@@ -1180,8 +1201,10 @@ export default class RssDashboardPlugin extends Plugin {
     await this.previewImageCache.initialize();
     this.settingsStore.registerVaultMetadataChangeListeners(
       (ref) => this.registerEvent(ref),
-      (file, oldPath, isFolder) =>
-        this.handleSavedArticleVaultRename(file, oldPath, isFolder),
+      (file, oldPath, isFolder) => {
+        this.followPodcastDownloadRename(oldPath, file.path);
+        this.handleSavedArticleVaultRename(file, oldPath, isFolder);
+      },
     );
 
     try {
@@ -1195,10 +1218,6 @@ export default class RssDashboardPlugin extends Plugin {
       }
 
       const autoRefreshScheduler = this.ensureAutoRefreshScheduler();
-
-      if (Platform.isMobile) {
-        this.applyMobileOptimizations();
-      }
 
       this.scheduleStartupMediaProgressMigration();
       this.registerWhatsNewTriggers();
@@ -1411,9 +1430,9 @@ export default class RssDashboardPlugin extends Plugin {
             void (async () => {
               const view = await this.getActiveDashboardView();
               if (view) {
-                this.settings.sidebarCollapsed =
-                  !this.settings.sidebarCollapsed;
-                await this.saveSettings();
+                if (toggleSidebarCollapsed(this.settings)) {
+                  await this.saveSettings();
+                }
                 view.render();
               }
             })();
@@ -1497,23 +1516,6 @@ export default class RssDashboardPlugin extends Plugin {
       request.url,
       request.title,
     ).open();
-  }
-
-  private applyMobileOptimizations(): void {
-    if (
-      this.settings.refreshInterval > 0 &&
-      this.settings.refreshInterval < 60
-    ) {
-      this.settings.refreshInterval = 60;
-    }
-
-    if (this.settings.maxItems > 50) {
-      this.settings.maxItems = 50;
-    }
-
-    if (!this.settings.sidebarCollapsed) {
-      this.settings.sidebarCollapsed = true;
-    }
   }
 
   async activateView() {
@@ -1889,6 +1891,12 @@ export default class RssDashboardPlugin extends Plugin {
     );
   }
 
+  private followPodcastDownloadRename(oldPath: string, newPath: string): void {
+    this.podcastDownloadRecords.followRename(oldPath, newPath);
+    this.podcastDownloadRetention.followRename(oldPath, newPath);
+    this.podcastDownloadService.followRename(oldPath, newPath);
+  }
+
   private handleSavedArticleVaultRename(
     file: { path: string },
     oldPath: string,
@@ -2082,7 +2090,10 @@ export default class RssDashboardPlugin extends Plugin {
       if (!file) return;
       void this.importUserSettingsJsonFromFile(file).catch((error) => {
         new Notice(
-          `Invalid rss-dashboard-user-preferences.json file${error instanceof Error ? `: ${error.message}` : ""}`,
+          importFailureNotice(
+            error,
+            "Invalid rss-dashboard-user-preferences.json file",
+          ),
         );
       });
     };
@@ -2095,6 +2106,13 @@ export default class RssDashboardPlugin extends Plugin {
   ): Promise<ImportResult> {
     const result =
       await this.importExportService.importUserPreferencesFromFile(file);
+    if (result === "canceled") this.showImportCanceledNotice();
+    return result;
+  }
+
+  public async importLegacyDataJsonFromFile(file: File): Promise<ImportResult> {
+    const result =
+      await this.importExportService.importLegacyDataJsonFromFile(file);
     if (result === "canceled") this.showImportCanceledNotice();
     return result;
   }
@@ -2121,11 +2139,15 @@ export default class RssDashboardPlugin extends Plugin {
    * The dialog's backup action exports a full Portable data bundle, the only
    * format that also covers article state and storage configuration.
    */
-  private confirmImport(
+  private async confirmImport(
     confirmation: ImportConfirmation,
   ): Promise<ImportDecision> {
     const modal = new ImportConfirmationModal(this.app, {
       confirmation,
+      replacedList: await findListReplacedByMove(
+        this.app,
+        confirmation.storageLocationChange?.metadataStorage,
+      ),
       exportBackup: () => this.exportPortableDataBundle(),
     });
     const decision = modal.waitForClose();
@@ -2323,6 +2345,10 @@ export default class RssDashboardPlugin extends Plugin {
 
   public getFeedShardHealth(feed: Feed): FeedShardHealth | null {
     return this.feedStorageRepository.getFeedShardHealth(feed);
+  }
+
+  public getLargeShardBytes(feed: Feed): number | null {
+    return this.feedStorageRepository.getLargeShardBytes(feed);
   }
 
   public clearFeedShardHealth(feed: Feed): void {

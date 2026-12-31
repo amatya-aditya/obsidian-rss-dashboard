@@ -111,6 +111,8 @@ import {
   type RefreshStatusScope,
 } from "../utils/refresh-status";
 import { getEffectiveRefreshIntervalMinutes } from "../utils/refresh-intervals";
+import { largeFeedFileWarning } from "../utils/sync-file-size";
+import { getGlobalRefreshInterval } from "../utils/mobile-settings";
 import { smoothScrollBehavior } from "../utils/motion-preference";
 
 export interface SidebarOptions {
@@ -275,7 +277,7 @@ export class Sidebar {
   ): string[] {
     const status = getRefreshStatus({
       feeds,
-      globalIntervalMinutes: this.settings.refreshInterval,
+      globalIntervalMinutes: getGlobalRefreshInterval(this.settings),
       globalCompletionAt: this.settings.lastGlobalRefreshCompletedAt,
       activeFeedUrls: new Set(this.plugin.activeRefreshState?.keys() ?? []),
       scope,
@@ -290,7 +292,7 @@ export class Sidebar {
       if (!feed) return lines;
       const interval = getEffectiveRefreshIntervalMinutes(
         feed,
-        this.settings.refreshInterval,
+        getGlobalRefreshInterval(this.settings),
       );
       lines.push(
         interval === null
@@ -302,9 +304,7 @@ export class Sidebar {
           `Next scheduled refresh: ${status.nextDueAt === 0 ? "Due now" : formatRefreshStatusTime(status.nextDueAt, true)}`,
         );
       }
-      const shardHealth = this.getReportedShardHealth(feed);
-      if (shardHealth)
-        lines.push(this.getFeedShardWarningMessage(shardHealth, feed));
+      lines.push(...this.getFeedShardWarnings(feed));
       if (status.refreshingCount > 0) lines.push("In progress");
       if (feed.excludeFromRefresh) lines.push("Excluded from global refresh");
       return lines;
@@ -312,7 +312,7 @@ export class Sidebar {
 
     const coverage = getRefreshStatus({
       feeds,
-      globalIntervalMinutes: this.settings.refreshInterval,
+      globalIntervalMinutes: getGlobalRefreshInterval(this.settings),
       scope: "aggregate",
     });
     lines.push(
@@ -1191,7 +1191,7 @@ export class Sidebar {
       this.plugin.activeRefreshState?.get(feed.url)?.status ?? "",
       this.processingImportFeedUrls.has(feed.url),
       this.pendingImportFeedUrls.has(feed.url),
-      this.getReportedShardHealth(feed) !== null,
+      this.getFeedShardWarnings(feed).length > 0,
       feed.importStatus ?? "",
       feed.importError ?? "",
     ].join("|");
@@ -1811,7 +1811,7 @@ export class Sidebar {
     const refreshState = this.plugin.activeRefreshState?.get(feed.url);
     const isRefreshProcessing = refreshState?.status === "processing";
     const isQueuedForRefresh = refreshState?.status === "pending";
-    const shardHealth = this.getReportedShardHealth(feed);
+    const hasShardWarning = this.getFeedShardWarnings(feed).length > 0;
     this.feedRowStates.set(feedEl, this.getFeedRowState(feed));
 
     renderFeedIcon(
@@ -1832,7 +1832,7 @@ export class Sidebar {
       feed,
       {
         unreadCount,
-        shardHealth,
+        hasShardWarning,
         isProcessing,
         isQueuedForImport,
         isRefreshProcessing,
@@ -2016,6 +2016,15 @@ export class Sidebar {
     return this.plugin.getFeedShardHealth?.(feed) ?? null;
   }
 
+  private getFeedShardWarnings(feed: Feed): string[] {
+    const health = this.getReportedShardHealth(feed);
+    const largeBytes = this.plugin.getLargeShardBytes?.(feed) ?? null;
+    return [
+      ...(health ? [this.getFeedShardWarningMessage(health, feed)] : []),
+      ...(largeBytes === null ? [] : [largeFeedFileWarning(largeBytes)]),
+    ];
+  }
+
   private getFeedShardWarningMessage(
     health: FeedShardHealth,
     feed: Feed,
@@ -2035,6 +2044,7 @@ export class Sidebar {
     onLongPress: (event: MouseEvent) => void,
   ): void {
     let longPressTriggered = false;
+    let touchPress = false;
 
     const clearTimer = () => {
       if (this.longPressTimer !== null) {
@@ -2044,9 +2054,10 @@ export class Sidebar {
     };
 
     targetEl.addEventListener("pointerdown", (event: PointerEvent) => {
-      if (event.pointerType === "mouse") return;
-
       longPressTriggered = false;
+      touchPress = event.pointerType !== "mouse";
+      if (!touchPress) return;
+
       clearTimer();
       this.longPressTimer = window.setTimeout(() => {
         longPressTriggered = true;
@@ -2059,6 +2070,24 @@ export class Sidebar {
         onLongPress(syntheticEvent);
       }, 500);
     });
+
+    // Android sends its own contextmenu at about the same time as the timer.
+    // Whichever comes first opens the menu, and the other is dropped (#2208).
+    // Capture runs before the row's own contextmenu listener.
+    targetEl.addEventListener(
+      "contextmenu",
+      (event) => {
+        if (!touchPress) return;
+        if (longPressTriggered) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          return;
+        }
+        clearTimer();
+        longPressTriggered = true;
+      },
+      true,
+    );
 
     targetEl.addEventListener("pointerup", clearTimer);
     targetEl.addEventListener("pointercancel", clearTimer);

@@ -11,6 +11,12 @@ import { comparableFromText, type OwnWriteRecord } from "./own-write-record";
 import { cloneJson, withSyncNonce } from "./storage-json";
 import type { ShardBaselines } from "./shard-baselines";
 import type { UserStateStore } from "./user-state-store";
+import { mergeUnseenShard } from "./unseen-shard-merge";
+import {
+  largeFeedFilesNotice,
+  sizeOverSyncLimit,
+  type LargeFeedFile,
+} from "../utils/sync-file-size";
 import {
   createComparableFeedShardJson,
   createFeedShard,
@@ -51,6 +57,25 @@ export interface PersistSettingsOptions {
   authoritativeArticleState?: boolean;
   /** A confirmed bundle restore invalidates prior absence evidence; rollback does not. */
   restoresArticlePresence?: boolean;
+  /**
+   * Reject when any part of the save cannot be written, instead of skipping it
+   * silently (issue #2127): with a `StorageWriteBlockedError` when nothing was
+   * written yet, and any other error when part of it may have been.
+   */
+  requireWrite?: boolean;
+  /**
+   * The caller has already loaded unseen synced changes, so the save must not
+   * load them over what it is about to write (issue #2127).
+   */
+  unseenChangesLoaded?: boolean;
+}
+
+/** A save with `requireWrite` was refused before it wrote anything. */
+export class StorageWriteBlockedError extends Error {
+  constructor() {
+    super("Storage cannot be written.");
+    this.name = "StorageWriteBlockedError";
+  }
 }
 
 export interface FeedStorageHydrationResult {
@@ -63,6 +88,8 @@ export interface FeedStoragePersistResult {
   metadataSaved: boolean;
   shardWriteCount: number;
   shardDeleteCount: number;
+  /** Feeds whose unseen synced articles this save loaded, if any (#2228). */
+  mergedShardCount?: number;
 }
 
 /** A shard hydration read, kept so its baseline can be built on demand. */
@@ -125,6 +152,8 @@ export interface FeedStorageRunnerState {
   lastPersistedMetadataJson: string | null;
   lastStorageFolderPath: string | null;
   shardFolderHiddenFromSync: boolean;
+  /** Bytes of each shard Obsidian Sync Standard is too small for (#2230). */
+  largeShardBytesByFeedId: Map<string, number>;
 }
 
 /**
@@ -171,6 +200,7 @@ export async function hydrateFeedStorage(
   let shardCount = 0;
 
   host.state.shardFolderHiddenFromSync = false;
+  host.state.largeShardBytesByFeedId.clear();
   if (!isShardBackedMode(settings.storageMode)) {
     host.state.feedShardHealthById.clear();
     host.state.retainedMissingFeedIds.clear();
@@ -289,7 +319,8 @@ async function hydrateFeedShards(
   const loadedShards = new Map<string, LoadedShard>();
   let didDropInvalidItems = false;
   const repairedFeedIds = new Set<string>();
-  for (const feed of settings.feeds) {
+  // A copy: a feed added while the shards load has none to read yet (#2227).
+  for (const feed of [...settings.feeds]) {
     const result = await hydrateFeedShard(
       feed,
       settings,
@@ -363,6 +394,7 @@ async function hydrateFeedShard(
       );
     }
     host.state.ownWrites.recordRead(shardPath, raw);
+    noteShardSize(feed, raw, settings.storageFolder, host);
     storageLog("Hydrated feed from shard", {
       feedId: feed.feedId,
       title: feed.title,
@@ -386,6 +418,33 @@ async function hydrateFeedShard(
     );
     return { hydrated: false, droppedCount: 0 };
   }
+}
+
+/**
+ * Records whether the shard is over the Obsidian Sync Standard limit. A hidden
+ * folder never syncs, so its shards are not recorded. A shard that was not over
+ * the limit before is also added to `newLargeFiles`.
+ */
+function noteShardSize(
+  feed: Feed,
+  shardText: string,
+  storageFolder: string,
+  host: FeedStorageRunnerHost,
+  newLargeFiles?: LargeFeedFile[],
+): void {
+  if (!feed.feedId) return;
+  const largeShards = host.state.largeShardBytesByFeedId;
+  const bytes = isHiddenFromSync(storageFolder)
+    ? null
+    : sizeOverSyncLimit(shardText);
+  if (bytes === null) {
+    largeShards.delete(feed.feedId);
+    return;
+  }
+  if (!largeShards.has(feed.feedId)) {
+    newLargeFiles?.push({ title: feed.title, bytes });
+  }
+  largeShards.set(feed.feedId, bytes);
 }
 
 /** Logs and records a shard repair; returns whether anything was dropped. */
@@ -431,6 +490,13 @@ export async function persistFeedStorage(
   options: PersistSettingsOptions,
   host: FeedStorageRunnerHost,
 ): Promise<FeedStoragePersistResult> {
+  if (
+    options.requireWrite &&
+    settings.storageMode === "vault-shards-v2" &&
+    !(await host.userState.isSnapshotWritable(settings))
+  ) {
+    throw new StorageWriteBlockedError();
+  }
   host.ensureFeedIds(settings);
   if (options.scope === "article-state") {
     return persistArticleState(settings, saveData, host);
@@ -471,13 +537,18 @@ export async function persistFeedStorage(
 
   await ensureStorageFolderExists(host.app, normalizedStorageFolder);
 
-  const { shardWriteCount, currentFeedIds } = await writeFeedShards(
+  const shardContext: FeedShardWriteContext = {
     settings,
-    normalizedStorageFolder,
+    mergedFeedIds: new Set(),
+    newLargeFiles: [],
+    storageFolder: normalizedStorageFolder,
     forceAllShards,
     storageFolderChanged,
-    host,
-  );
+    isV2: settings.storageMode === "vault-shards-v2",
+  };
+  const { mergedFeedIds } = shardContext;
+  const { changed, unchanged } = splitByShardChange(shardContext, host);
+  let shardWriteCount = await writeFeedShards(changed, shardContext, host);
 
   if (storageFolderChanged && host.state.lastStorageFolderPath) {
     // Once every shard has moved out, drop the emptied folder and any
@@ -489,14 +560,11 @@ export async function persistFeedStorage(
 
   let shardDeleteCount = await deleteRemovedFeedShards(
     normalizedStorageFolder,
-    currentFeedIds,
+    settings,
     Boolean(options.replacesFeedList),
     host,
   );
-  shardDeleteCount += await deleteOrphanShardsOnRemovalArrival(
-    currentFeedIds,
-    host,
-  );
+  shardDeleteCount += await deleteOrphanShardsOnRemovalArrival(settings, host);
 
   const persistedSettings = host.createPersistedSettings(settings);
   const metadataJson = JSON.stringify(persistedSettings, null, 2);
@@ -516,10 +584,15 @@ export async function persistFeedStorage(
     await host.userState.save(settings, {
       authoritativeLoadedState: options.authoritativeArticleState,
       restoresArticlePresence: options.restoresArticlePresence,
+      requireWrite: options.requireWrite,
     });
   }
 
   host.state.lastStorageFolderPath = normalizedStorageFolder;
+  // Last: with many feeds this takes seconds on a tablet, and a changed setting
+  // must be on disk before the user closes Obsidian (#2418).
+  const damaged = await findDamagedShards(unchanged, shardContext, host);
+  shardWriteCount += await writeFeedShards(damaged, shardContext, host);
   storageLog("Finished persisting settings", {
     metadataSaved: shouldSaveMetadata,
     shardWriteCount,
@@ -530,6 +603,7 @@ export async function persistFeedStorage(
     metadataSaved: shouldSaveMetadata,
     shardWriteCount,
     shardDeleteCount,
+    ...(mergedFeedIds.size > 0 ? { mergedShardCount: mergedFeedIds.size } : {}),
   };
 }
 
@@ -564,44 +638,86 @@ async function persistArticleState(
   return { metadataSaved: false, shardWriteCount: 0, shardDeleteCount: 0 };
 }
 
+const LARGE_FILE_NOTICE_MS = 15000;
+
 interface FeedShardWriteContext {
+  settings: RssDashboardSettings;
+  /** Filled with the feeds whose unseen synced articles this save loaded. */
+  mergedFeedIds: Set<string>;
+  /** Filled with the feeds whose shard this save took over the Sync limit. */
+  newLargeFiles: LargeFeedFile[];
   storageFolder: string;
   forceAllShards: boolean;
   storageFolderChanged: boolean;
   isV2: boolean;
 }
 
-async function writeFeedShards(
-  settings: RssDashboardSettings,
-  normalizedStorageFolder: string,
-  forceAllShards: boolean,
-  storageFolderChanged: boolean,
-  host: FeedStorageRunnerHost,
-): Promise<{ shardWriteCount: number; currentFeedIds: Set<string> }> {
-  let shardWriteCount = 0;
-  const currentFeedIds = new Set<string>();
-  const isV2 = settings.storageMode === "vault-shards-v2";
-  for (const feed of settings.feeds) {
-    if (!feed.feedId) {
-      continue;
-    }
+type StoredFeed = Feed & { feedId: string };
 
-    currentFeedIds.add(feed.feedId);
-    const wroteShard = await writeFeedShard(
-      feed as Feed & { feedId: string },
-      {
-        storageFolder: normalizedStorageFolder,
-        forceAllShards,
-        storageFolderChanged,
-        isV2,
-      },
-      host,
+/** Splits the feeds by whether their articles differ from the last save. */
+function splitByShardChange(
+  context: FeedShardWriteContext,
+  host: FeedStorageRunnerHost,
+): {
+  changed: StoredFeed[];
+  unchanged: StoredFeed[];
+} {
+  const changed: StoredFeed[] = [];
+  const unchanged: StoredFeed[] = [];
+  for (const feed of context.settings.feeds) {
+    if (!feed.feedId) continue;
+    const isUnchanged =
+      !context.forceAllShards &&
+      host.state.lastPersistedShardJsonByFeedId.get(feed.feedId) ===
+        createComparableFeedShardJson(feed, context.isV2);
+    (isUnchanged ? unchanged : changed).push(feed as StoredFeed);
+  }
+  return { changed, unchanged };
+}
+
+/** The feeds whose articles did not change, but whose file is gone or broken. */
+async function findDamagedShards(
+  feeds: readonly StoredFeed[],
+  context: FeedShardWriteContext,
+  host: FeedStorageRunnerHost,
+): Promise<StoredFeed[]> {
+  const damaged: StoredFeed[] = [];
+  for (const feed of feeds) {
+    const shardPath = getFeedShardPath(context.storageFolder, feed.feedId);
+    const { needsWrite } = await getShardWriteDecision(
+      host.app,
+      shardPath,
+      false,
+      feed.feedId,
     );
-    if (wroteShard) {
-      shardWriteCount += 1;
+    if (needsWrite) damaged.push(feed);
+  }
+  // The settings are saved by now, so a feed can have been deleted meanwhile.
+  return damaged.filter((feed) => context.settings.feeds.includes(feed));
+}
+
+/** Returns how many files it wrote. */
+async function writeFeedShards(
+  feeds: readonly StoredFeed[],
+  context: FeedShardWriteContext,
+  host: FeedStorageRunnerHost,
+): Promise<number> {
+  let shardWriteCount = 0;
+  context.newLargeFiles = [];
+  try {
+    for (const feed of feeds) {
+      if (await writeFeedShard(feed, context, host)) shardWriteCount += 1;
+    }
+  } finally {
+    // Also when a later feed fails: these files are written and marked.
+    if (context.newLargeFiles.length > 0) {
+      new Notice(
+        largeFeedFilesNotice(context.newLargeFiles),
+        LARGE_FILE_NOTICE_MS,
+      );
     }
   }
-  return { shardWriteCount, currentFeedIds };
+  return shardWriteCount;
 }
 
 async function writeFeedShard(
@@ -632,12 +748,7 @@ async function writeFeedShard(
     return false;
   }
 
-  const shard = createFeedShard(feed, context.isV2);
-  const shardJson = JSON.stringify(shard, null, 2);
-  const currentComparableJson = createComparableFeedShardJson(
-    feed,
-    context.isV2,
-  );
+  let currentComparableJson = createComparableFeedShardJson(feed, context.isV2);
   const previousJson = host.state.lastPersistedShardJsonByFeedId.get(
     feed.feedId,
   );
@@ -651,6 +762,18 @@ async function writeFeedShard(
   );
 
   if (shardWriteDecision.needsWrite) {
+    const hadPreviousShard = await host.app.vault.adapter.exists(shardPath);
+    const previousShard = hadPreviousShard
+      ? await host.app.vault.adapter.read(shardPath)
+      : null;
+    if (await loadUnseenShard(feed, shardPath, previousShard, context, host)) {
+      currentComparableJson = createComparableFeedShardJson(feed, context.isV2);
+    }
+    const shardJson = JSON.stringify(
+      createFeedShard(feed, context.isV2),
+      null,
+      2,
+    );
     const rollbackOwnWrite = host.state.ownWrites.recordPendingWrite(
       shardPath,
       shardJson,
@@ -664,6 +787,13 @@ async function writeFeedShard(
     host.state.lastPersistedShardJsonByFeedId.set(
       feed.feedId,
       currentComparableJson,
+    );
+    noteShardSize(
+      feed,
+      shardJson,
+      context.storageFolder,
+      host,
+      context.newLargeFiles,
     );
     const recoveredHealth =
       shardWriteDecision.recoveredHealth ??
@@ -699,15 +829,58 @@ async function writeFeedShard(
   return shardWriteDecision.needsWrite;
 }
 
+/**
+ * Loads a synced shard change the feed's pending reload has not read yet, so
+ * the write that follows keeps it (#2228). The Own write record says what this
+ * device last had; without one there is nothing to compare, and the shard is
+ * written as before. Returns whether the feed's articles were merged.
+ */
+async function loadUnseenShard(
+  feed: Feed & { feedId: string },
+  shardPath: string,
+  shardOnDisk: string | null,
+  context: FeedShardWriteContext,
+  host: FeedStorageRunnerHost,
+): Promise<boolean> {
+  if (!context.isV2 || shardOnDisk === null) return false;
+  const baseline = host.state.ownWrites.comparableOf(shardPath);
+  if (baseline === undefined) return false;
+  if (comparableFromText(shardOnDisk) === baseline) return false;
+  const added = mergeUnseenShard(feed, baseline, shardOnDisk);
+  if (added === null) return false;
+  context.mergedFeedIds.add(feed.feedId);
+  storageLog("Merged a synced shard change before saving", {
+    feedId: feed.feedId,
+    addedCount: added.length,
+  });
+  if (added.length > 0) {
+    const guids = host.state.hydratedShardGuidsByFeedId.get(feed.feedId);
+    for (const item of added) guids?.add(item.guid);
+    await host.userState.applyToFeed(context.settings, {
+      ...feed,
+      items: added,
+    });
+  }
+  return true;
+}
+
+/**
+ * Asked at the moment of deciding: saves can overlap, so a feed added while
+ * this one was writing may already have its file from a later save.
+ */
+function isListedFeed(settings: RssDashboardSettings, feedId: string): boolean {
+  return settings.feeds.some((feed) => feed.feedId === feedId);
+}
+
 async function deleteRemovedFeedShards(
   normalizedStorageFolder: string,
-  currentFeedIds: Set<string>,
+  settings: RssDashboardSettings,
   replacesFeedList: boolean,
   host: FeedStorageRunnerHost,
 ): Promise<number> {
   let shardDeleteCount = 0;
   for (const previousFeedId of host.state.lastPersistedShardJsonByFeedId.keys()) {
-    if (currentFeedIds.has(previousFeedId)) {
+    if (isListedFeed(settings, previousFeedId)) {
       continue;
     }
 
@@ -719,6 +892,7 @@ async function deleteRemovedFeedShards(
       });
     }
     host.state.lastPersistedShardJsonByFeedId.delete(previousFeedId);
+    host.state.largeShardBytesByFeedId.delete(previousFeedId);
     host.state.ownWrites.forget(shardPath);
     if (!replacesFeedList) {
       host.userState.markFeedRemoved(previousFeedId);
@@ -735,14 +909,14 @@ async function deleteRemovedFeedShards(
  * is left alone; it is an unrecognized shard for the health check (#318).
  */
 async function deleteOrphanShardsOnRemovalArrival(
-  currentFeedIds: ReadonlySet<string>,
+  settings: RssDashboardSettings,
   host: FeedStorageRunnerHost,
 ): Promise<number> {
   let shardDeleteCount = 0;
   const baselines = host.state.removedFeedShardBaselines;
   for (const [feedId, baseline] of [...baselines]) {
     baselines.delete(feedId);
-    if (currentFeedIds.has(feedId)) {
+    if (isListedFeed(settings, feedId)) {
       continue;
     }
     try {

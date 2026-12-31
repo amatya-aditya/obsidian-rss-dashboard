@@ -1,3 +1,4 @@
+import { closeOnAndroidBack } from "../utils/android-back-guard";
 import { ItemView, WorkspaceLeaf, Notice, setIcon } from "obsidian";
 import {
   FeedMetadata,
@@ -8,6 +9,7 @@ import {
 } from "../types/discover-types";
 import { RssDashboardSettings, Feed } from "../types/types";
 import { FeedPreviewModal } from "../modals/feed-preview-modal";
+import { feedProxyFromSettings } from "../utils/proxy-utils";
 import { FolderSelectorPopup } from "../components/folder-selector-popup";
 import { DiscoverSidebar } from "../components/discover-sidebar";
 import { MobileDiscoverFiltersModal } from "../modals/mobile-discover-filters-modal";
@@ -69,6 +71,7 @@ export class DiscoverView extends ItemView {
   private resizeHandle: HTMLElement | null = null;
   private hasRegisteredResizeEvents: boolean = false;
   private mobileSidebarModal: MobileDiscoverFiltersModal | null = null;
+  private filtersBackRelease: (() => void) | null = null;
   private lastViewportMobileSidebarMode: boolean | null = null;
   private isAddingAllFeeds = false;
   private bulkAddCompletedCount = 0;
@@ -102,6 +105,14 @@ export class DiscoverView extends ItemView {
     this.registerDomEvent(activeWindow, "resize", () => {
       this.handleViewportResizeModeTransition();
     });
+
+    // On Android the open filters menu takes the next Back press, so it closes
+    // when another view comes to the front.
+    this.registerEvent(
+      this.app.workspace.on("active-leaf-change", (leaf) => {
+        if (leaf !== this.leaf) this.closeFiltersForBack();
+      }),
+    );
 
     this.loadData();
     this.render();
@@ -408,7 +419,21 @@ export class DiscoverView extends ItemView {
     modal.open();
   }
 
+  private closeFiltersForBack(): void {
+    if (!this.filtersBackRelease) return;
+    this.containerEl
+      .querySelector(".rss-discover-mobile-filters-menu")
+      ?.classList.remove("active");
+    this.releaseFiltersBack();
+  }
+
+  private releaseFiltersBack(): void {
+    this.filtersBackRelease?.();
+    this.filtersBackRelease = null;
+  }
+
   render(): void {
+    this.releaseFiltersBack();
     const container = this.containerEl.children[1] as HTMLElement;
     container.empty();
     container.addClass("rss-discover-container");
@@ -1136,7 +1161,11 @@ export class DiscoverView extends ItemView {
     mobileFiltersButton.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      mobileFiltersMenu.classList.toggle("active");
+      this.releaseFiltersBack();
+      if (!mobileFiltersMenu.classList.toggle("active")) return;
+      this.filtersBackRelease = closeOnAndroidBack(this.app, () =>
+        mobileFiltersMenu.classList.remove("active"),
+      );
     });
 
     renderDiscoverFeedResults({
@@ -1574,7 +1603,7 @@ export class DiscoverView extends ItemView {
       new FeedPreviewModal(
         this.app,
         feed,
-        this.plugin.settings.corsProxyEnabled,
+        feedProxyFromSettings(this.plugin.settings),
       ).open();
     });
 
@@ -1787,6 +1816,7 @@ export class DiscoverView extends ItemView {
   }
 
   async onClose(): Promise<void> {
+    this.releaseFiltersBack();
     this.closeMobileSidebarModal();
     this.lastViewportMobileSidebarMode = null;
 

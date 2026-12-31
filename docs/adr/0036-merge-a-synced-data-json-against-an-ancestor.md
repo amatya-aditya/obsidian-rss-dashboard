@@ -57,10 +57,38 @@ whole.
   edited the same entry, the delivery wins and the discarded local value is logged
   by entry id. If one side edited an entry and the other deleted it, the edit
   wins, logged by id.
+- **This device's own earlier values.** Beside the ancestor, the device keeps
+  hashes of the last values it wrote for each entry. If both sides seem to have
+  changed an entry, but the delivery holds one of those values, the other device
+  only received an earlier change made here. This device's newer value then
+  stands, without a Notice. The values of an entry are dropped once a delivery
+  and the merged result agree on it (#2237).
+- **Giving way.** The device counts how often one of its values stood against the
+  same delivered value. After five deliveries it takes the delivered value, with
+  the usual Notice. Without a limit, two devices that each keep their own value
+  overwrite each other for as long as both run, for example when the other
+  device sets an entry back to its earlier value. The limit is above one because
+  a device can send its old value again before the newer file reaches it.
+  Deliveries that arrive while storage is read-only are not counted (#2237).
+  A feed or folder deleted here, which the other device keeps because it changed
+  or added it, counts too and comes back after the same limit. An entry only this
+  device has is not counted, because giving way would delete it (#2239).
 - **Order.** When the delivery wins its conflicts, the delivered order of feeds
   and folders is the skeleton, and an entry only this device holds returns beside
   the neighbour it had here. Both devices then settle on one order. A change of
   order alone is not tracked per entry.
+- **Feeds deleted here.** The ancestor also keeps the keys of the feeds this
+  device deleted, until a delivery no longer lists them. When a delivered file
+  still lists one and its shard is gone, the load drops it instead of waiting for
+  the shard in read-only mode, and the merge treats the file as if it did not list
+  the feed. If the other device changed the feed, it writes the feed and its shard
+  again, and the feed then comes back with its articles. A dropped feed also comes
+  back when its shard arrives later, because another device then restored it, or
+  refreshed it before it saw the delete. Once a delivered file no longer lists the
+  feed, both devices agree on the delete, and a later shard is ignored. The
+  dropped entry is kept in memory only, since device-local storage holds no feed
+  title or URL. A restart between the list and the shard therefore leaves the feed
+  deleted (#2244).
 - **Bookkeeping.** Settings every device rewrites on its own refresh or launch
   (`lastRefreshTimestamp`, `lastGlobalRefreshCompletedAt`, `lastShownVersion`)
   take the delivered value without a report or a Notice, since no edit was lost.
@@ -90,6 +118,16 @@ whole.
   sees A's rename and renames the feed back, A keeps its rename. If B deletes a
   feed after seeing A's edit, A's edit resurrects it. The merge errs toward
   keeping data.
+- An entry changed twice here and set back to its first state still takes the
+  delivered value, because it then looks unchanged.
+- A feed or folder added and removed here, or renamed and then removed, between
+  two deliveries can come back.
+- If one device deletes a feed or folder that the other just added or renamed,
+  before the other received any file from it, the two write over each other until
+  the limit above is reached. The deleted entry then comes back. Deleting it
+  again removes it on both once this device has saved its settings with the
+  entry in them, for example at a refresh. Before that save the other device has
+  no sign that this one accepted the entry, so it comes back again.
 - A delivery that arrives while Obsidian is closed is not recovered, because
   restoring the local value would need a full device-local copy of the last
   written file.

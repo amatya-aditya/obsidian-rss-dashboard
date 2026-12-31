@@ -20,12 +20,14 @@ const EXPECTED_GROUPS: Record<string, string[]> = {
     "author",
     "feedTitle",
     "source",
+    "folder",
+    "folderPath",
     "guid",
     "tags",
     "language",
   ],
   Content: ["summary", "description", "excerpt", "content", "contentSource"],
-  "Links and media": ["link", "audioUrl", "image"],
+  "Links and media": ["link", "feedUrl", "audioUrl", "image"],
 };
 
 const DATE_EXAMPLES = [
@@ -147,7 +149,7 @@ describe("renderTemplateVariableHelp", () => {
 
     it("renders each leading placeholder as a button wrapping a code, named Copy <value>", () => {
       const buttons = leading();
-      expect(buttons).toHaveLength(25);
+      expect(buttons).toHaveLength(28);
       for (const button of buttons) {
         expect(button.tagName).toBe("BUTTON");
         expect(button.getAttribute("type")).toBe("button");
@@ -229,7 +231,7 @@ describe("renderTemplateVariableHelp", () => {
       for (const example of DATE_EXAMPLES) {
         expect(chipFor(example).hasAttribute("tabindex")).toBe(false);
       }
-      expect(allChips().filter((b) => b.tabIndex !== -1)).toHaveLength(30);
+      expect(allChips().filter((b) => b.tabIndex !== -1)).toHaveLength(33);
     });
 
     it("makes the inline {{date:YYYY/MM/DD}} in the {{date}} description a skipped duplicate", () => {

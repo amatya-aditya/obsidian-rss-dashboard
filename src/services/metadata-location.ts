@@ -3,6 +3,12 @@ import { DEFAULT_SETTINGS, type RssDashboardSettings } from "../types/types";
 
 function storageLog(_message: string, _details?: unknown): void {}
 
+/** The Metadata location with slashes trimmed, or the default when empty. */
+export function resolveMetadataFolder(value: string | undefined): string {
+  const folder = (value ?? "").trim().replace(/^\/+|\/+$/g, "");
+  return folder || ".rss-dashboard-data";
+}
+
 /**
  * Resolves the full vault path for metadata storage based on current mode.
  * - "plugin-default": returns undefined (uses Plugin.saveData())
@@ -15,13 +21,7 @@ export function getMetadataPath(
     return undefined; // Use Plugin.saveData()
   }
 
-  // Normalize path: remove leading/trailing slashes, default to .rss-dashboard-data if empty
-  let folder = settings.metadataStorageFolder.trim();
-  if (!folder) {
-    folder = ".rss-dashboard-data";
-  }
-  folder = folder.replace(/^\/+|\/+$/g, ""); // Remove leading/trailing slashes
-  return folder;
+  return resolveMetadataFolder(settings.metadataStorageFolder);
 }
 
 /**

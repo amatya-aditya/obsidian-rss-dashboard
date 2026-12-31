@@ -14,6 +14,7 @@ import {
 } from "../../utils/url-utils.js";
 import { htmlToReadableText } from "../../utils/html-text.js";
 import { fetchFeedXml } from "./feed-fetch.js";
+import type { FeedFetchProxyOption } from "../../utils/proxy-utils.js";
 import { parseFetchErrorMessage } from "./feed-errors.js";
 import { CustomXMLParser } from "./xml-parser/custom-xml-parser.js";
 import { assertParsedFeedHasEntries } from "./parsed-feed-assert.js";
@@ -27,6 +28,7 @@ import {
   applyFeedRetentionLimits,
   mergeFeedHistoryItems,
 } from "./feed-retention.js";
+import { absorbFetchedCopiesOfImports } from "../starred-import-merge.js";
 import {
   collectCarriedForwardItems,
   collectRefreshedItems,
@@ -53,7 +55,7 @@ export class FeedParser {
   private availableTags: Tag[];
   private parser: CustomXMLParser;
   private getFolders: () => Folder[];
-  private getCorsProxyEnabled: () => boolean;
+  private getFeedProxy: () => FeedFetchProxyOption;
   private getRetentionProtections: () => FeedRetentionProtections;
   private getUseFirstSeenDateFallback: () => boolean;
 
@@ -62,7 +64,7 @@ export class FeedParser {
     availableTags: Tag[],
     mediaSettings?: MediaSettings,
     getFolders: () => Folder[] = () => [],
-    getCorsProxyEnabled: () => boolean = () => true,
+    getFeedProxy: () => FeedFetchProxyOption = () => true,
     getRetentionProtections: () => FeedRetentionProtections = () => ({
       protectStarred: true,
       protectSaved: true,
@@ -75,7 +77,7 @@ export class FeedParser {
     this.availableTags = availableTags;
     this.parser = new CustomXMLParser();
     this.getFolders = getFolders;
-    this.getCorsProxyEnabled = getCorsProxyEnabled;
+    this.getFeedProxy = getFeedProxy;
     this.getRetentionProtections = getRetentionProtections;
     this.getUseFirstSeenDateFallback = getUseFirstSeenDateFallback;
     this.mediaSettings = mediaSettings ?? {
@@ -349,7 +351,7 @@ export class FeedParser {
 
   async parseFeed(
     url: string,
-    existingFeed: Feed | null = null,
+    knownFeed: Feed | null = null,
     options?: FeedParseOptions,
   ): Promise<Feed> {
     if (!url) {
@@ -358,12 +360,15 @@ export class FeedParser {
 
     const responseText = await fetchFeedXml(
       url,
-      this.getCorsProxyEnabled(),
+      this.getFeedProxy(),
       options?.signal,
-      existingFeed?.feedEncoding === "windows-1251"
-        ? existingFeed.feedEncoding
+      knownFeed?.feedEncoding === "windows-1251"
+        ? knownFeed.feedEncoding
         : undefined,
     );
+    const existingFeed = (await options?.getCurrentFeed?.()) ?? knownFeed;
+    // The wait can outlast the time limit, and the rest changes the stored feed.
+    if (options?.signal?.aborted) throw new Error("Refresh stopped");
     const parsed = this.parser.parseString(responseText);
 
     assertParsedFeedHasEntries(parsed, options);
@@ -420,7 +425,6 @@ export class FeedParser {
         itemContext,
       );
 
-    const refreshedItems = [...updatedItems, ...newItems];
     const carriedForward = collectCarriedForwardItems(
       existingFeed,
       url,
@@ -429,7 +433,15 @@ export class FeedParser {
       itemContext,
     );
 
-    newFeed.items = mergeFeedHistoryItems(carriedForward, refreshedItems);
+    const { stored, fetched } = absorbFetchedCopiesOfImports(
+      carriedForward,
+      newItems,
+      updatedItems,
+    );
+    newFeed.items = mergeFeedHistoryItems(stored, [
+      ...updatedItems,
+      ...fetched,
+    ]);
     newFeed.lastUpdated = Date.now();
 
     const mergedItemCountBeforeRetention = newFeed.items.length;
@@ -503,7 +515,9 @@ export class FeedParser {
 
   async refreshFeed(
     feed: Feed,
-    options?: { signal?: AbortSignal; timeoutMs?: number },
+    options?: Pick<FeedParseOptions, "signal" | "getCurrentFeed"> & {
+      timeoutMs?: number;
+    },
   ): Promise<Feed> {
     let timeoutId: number | null = null;
     const timeoutMs = options?.timeoutMs ?? FEED_REQUEST_TIMEOUT_MS;
@@ -526,6 +540,7 @@ export class FeedParser {
     try {
       const parsePromise = this.parseFeed(feed.url, feed, {
         signal: abortController.signal,
+        getCurrentFeed: options?.getCurrentFeed,
       });
       const timeoutPromise =
         timeoutMs > 0
@@ -555,8 +570,9 @@ export class FeedParser {
         throw error;
       }
       // Persist the clean error message so the sidebar can show the badge
-      feed.lastFetchError = parseFetchErrorMessage(error);
-      return feed;
+      const currentFeed = (await options?.getCurrentFeed?.()) ?? feed;
+      currentFeed.lastFetchError = parseFetchErrorMessage(error);
+      return currentFeed;
     } finally {
       if (timeoutId !== null) {
         window.clearTimeout(timeoutId);

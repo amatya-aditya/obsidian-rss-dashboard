@@ -114,6 +114,31 @@ function storageError(
 ): void {}
 
 /**
+ * The storage fields a legacy data.json import never changes: the vault's own
+ * mode and locations, and the schema version that belongs to them.
+ */
+export function keptStorageFields(
+  settings: RssDashboardSettings,
+): Pick<
+  RssDashboardSettings,
+  | "storageMode"
+  | "storageFolder"
+  | "metadataStorageMode"
+  | "metadataStorageFolder"
+  | "metadataStorageSchemaVersion"
+> {
+  return {
+    storageMode: settings.storageMode,
+    storageFolder: normalizeFolderPath(settings.storageFolder ?? ""),
+    metadataStorageMode: settings.metadataStorageMode,
+    metadataStorageFolder: normalizeFolderPath(
+      settings.metadataStorageFolder ?? "",
+    ),
+    metadataStorageSchemaVersion: settings.metadataStorageSchemaVersion,
+  };
+}
+
+/**
  * Copies a feed without reading its `items`, so persisting settings never
  * clones an article that the persisted form drops anyway.
  */
@@ -142,6 +167,7 @@ export class FeedStorageRepository {
     feedShardHealthById: new Map<string, FeedShardHealth>(),
     retainedMissingFeedIds: new Set<string>(),
     shardFolderHiddenFromSync: false,
+    largeShardBytesByFeedId: new Map(),
     /**
      * Feed IDs whose shard was successfully read and structurally validated
      * in this plugin session, with the GUIDs present in that validated read.
@@ -192,6 +218,12 @@ export class FeedStorageRepository {
     return this.userState.isUnreadable();
   }
 
+  public hasUserStateArrivedAfterRestore(
+    settings: RssDashboardSettings,
+  ): Promise<boolean> {
+    return this.userState.hasFileArrivedAfterRestore(settings);
+  }
+
   /**
    * Points the article-state store at the device-local journal folder and the
    * settings store's one persistence gate. Called by the settings store, which
@@ -219,6 +251,13 @@ export class FeedStorageRepository {
   public getFeedShardHealth(feed: Feed): FeedShardHealth | null {
     return feed.feedId
       ? (this.state.feedShardHealthById.get(feed.feedId) ?? null)
+      : null;
+  }
+
+  /** Bytes of the feed's shard when Obsidian Sync Standard would skip it. */
+  public getLargeShardBytes(feed: Feed): number | null {
+    return feed.feedId
+      ? (this.state.largeShardBytesByFeedId.get(feed.feedId) ?? null)
       : null;
   }
 
@@ -336,6 +375,38 @@ export class FeedStorageRepository {
     await this.userState.completeLoad();
   }
 
+  /**
+   * The settings in the form a save writes to `data.json`, to compare with
+   * another snapshot. A feed without an id stays without one: a save would give
+   * it a new id each time, so the same feed would not match itself.
+   */
+  public snapshotSettings(
+    settings: RssDashboardSettings,
+  ): Record<string, unknown> {
+    const snapshot = this.createPersistedSettings(settings);
+    return {
+      ...snapshot,
+      feeds: snapshot.feeds.map((feed, index) => ({
+        ...feed,
+        feedId: settings.feeds[index]?.feedId,
+      })),
+    };
+  }
+
+  /** The same form of the settings as this device last saved or loaded them. */
+  public lastSavedSettings(): Record<string, unknown> | null {
+    const json = this.state.lastPersistedMetadataJson;
+    return json === null ? null : (JSON.parse(json) as Record<string, unknown>);
+  }
+
+  /**
+   * Compares the next save with these settings, the ones `data.json` holds,
+   * so an edit that a load kept but could not save is written then (#2227).
+   */
+  public resetLastSavedSettings(stored: Record<string, unknown>): void {
+    this.state.lastPersistedMetadataJson = JSON.stringify(stored, null, 2);
+  }
+
   /** Resolves once no requested `user-state.json` save is still running. */
   public settleUserStateSaves(): Promise<void> {
     return this.userState.settleSaves();
@@ -349,6 +420,16 @@ export class FeedStorageRepository {
    */
   public async completeUserStateLoad(): Promise<void> {
     await this.userState.completeLoad();
+  }
+
+  /** Forgets the last known article state of feeds that are not listed. */
+  public forgetUnlistedArticleState(settings: RssDashboardSettings): void {
+    this.userState.forgetUnlistedStates(settings);
+  }
+
+  /** Whether the loaded `user-state.json` lacked a change of this device. */
+  public userStateLacksChangesOfThisDevice(): boolean {
+    return this.userState.lacksChangesOfThisDevice();
   }
 
   public async persistSettings(

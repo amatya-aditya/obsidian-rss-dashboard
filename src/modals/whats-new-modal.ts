@@ -107,6 +107,7 @@ export class WhatsNewModal extends AccessibleModal {
     }
 
     new ReaderLightbox({
+      app: this.app,
       source: {
         previewUrl: src,
         fullUrl: src,

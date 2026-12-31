@@ -27,6 +27,7 @@ let latestList: {
   setSearchQuery: ReturnType<typeof vi.fn>;
   setSearchScope: ReturnType<typeof vi.fn>;
   setSearchDraft: ReturnType<typeof vi.fn>;
+  showClearedSearch: ReturnType<typeof vi.fn>;
 } | null = null;
 let latestListArguments: unknown[] = [];
 let latestEmptyStateContext: unknown = null;
@@ -107,6 +108,9 @@ vi.mock("../../../src/components/article-list", () => ({
       (control: "search" | "scope" | "submit") =>
         this.headerMenu?.focusSearchControl(control) ?? Promise.resolve(false),
     );
+    // Clearing a search updates this list in place rather than building another
+    // one, so the search field keeps its focus (#2094).
+    showClearedSearch = vi.fn();
     hasArticle = vi.fn(() => false);
     insertArticleInPlace = vi.fn(() => false);
     removeArticleInPlace = vi.fn();
@@ -499,7 +503,7 @@ describe("Dashboard article search across re-renders (#1465)", () => {
 
     typeSearch("");
 
-    expect(lastRestoredQuery()).toBe("");
+    expect(latestList?.showClearedSearch).toHaveBeenCalledTimes(1);
     expect(
       view.containerEl.querySelector(".rss-dashboard-article-search-stats-row"),
     ).toBeNull();
@@ -579,6 +583,31 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     );
 
     expect(menuIsOpen(view)).toBe(false);
+  });
+
+  // Enter on an emptied field applies the empty search, and it must leave no
+  // search applied.
+  it("leaves no search applied when Enter submits an emptied field", () => {
+    renderMenuInList = true;
+    const { view } = createView();
+    view.render();
+    openMenu(view);
+    typeInMenuSearch(view, "Item 1");
+    submitFromMenu(view);
+    expect(lastRestoredQuery()).toBe("Item 1");
+    openMenu(view);
+
+    typeInMenuSearch(view, "");
+    // The Search button is disabled on an empty field, so Enter submits it.
+    menuSearchInput(view).dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+
+    expect(menuIsOpen(view)).toBe(false);
+    expect(latestList?.showClearedSearch).toHaveBeenCalledTimes(1);
+    expect(
+      view.containerEl.querySelector(".rss-dashboard-article-search-stats-row"),
+    ).toBeNull();
   });
 
   // The invalid-pattern message exists only inside the menu, so closing the

@@ -23,6 +23,13 @@ import {
   type StorageTransitionAction,
   type StorageTransitionOptions,
 } from "../modals/storage-settings-modals";
+import { ConfirmActionModal } from "../modals/settings-modals";
+import {
+  describeExistingFeedList,
+  feedCountLabel,
+  findExistingFeedList,
+  isSameMetadataFolder,
+} from "../../services/existing-feed-list";
 import {
   isHiddenFromSync,
   type FeedStorageStatus,
@@ -821,12 +828,30 @@ function addMetadataAction(
     );
 }
 
+/**
+ * Whether `folder` is the vault folder in use, only written differently.
+ * Moving to it would offer to delete the live files as the previous copy.
+ */
+function isMetadataFolderInUse(
+  plugin: StorageSettingsPlugin,
+  folder: string,
+): boolean {
+  const { metadataStorageMode, metadataStorageFolder } = plugin.settings;
+  if (!folder || metadataStorageMode !== "vault-location") return false;
+  return isSameMetadataFolder(folder, metadataStorageFolder);
+}
+
 async function commitMetadataStorageFolder(
   plugin: StorageSettingsPlugin,
   state: StorageSettingsState,
 ): Promise<void> {
   const nextFolder = state.pendingMetadataStorageFolder.trim();
   if (nextFolder === state.lastSavedMetadataStorageFolder) {
+    return;
+  }
+  if (isMetadataFolderInUse(plugin, nextFolder)) {
+    state.pendingMetadataStorageFolder = state.lastSavedMetadataStorageFolder;
+    new Notice("Metadata location is already active.");
     return;
   }
   const previousMode = plugin.settings.metadataStorageMode;
@@ -875,6 +900,28 @@ async function commitMetadataStorageFolder(
   }
 }
 
+/**
+ * Asks before a `data.json` that is already in the chosen folder is replaced,
+ * such as the one an earlier install left there (#2399). Returns whether the
+ * change may go on.
+ */
+async function confirmMetadataReplacement(
+  plugin: StorageSettingsPlugin,
+  nextFolder: string,
+): Promise<boolean> {
+  const existing = await findExistingFeedList(plugin.app, nextFolder);
+  if (!existing) return true;
+
+  const modal = new ConfirmActionModal(plugin.app, {
+    title: "Replace the feed list in this folder?",
+    message: `${describeExistingFeedList(existing)} If you continue, your current settings with ${feedCountLabel(plugin.settings.feeds.length)} replace it, and you cannot undo this. Cancel changes nothing.`,
+    confirmLabel: "Replace",
+  });
+  const closed = modal.waitForClose();
+  modal.open();
+  return closed;
+}
+
 async function applyMetadataFolder(
   plugin: StorageSettingsPlugin,
   state: StorageSettingsState,
@@ -900,6 +947,10 @@ async function applyMetadataFolder(
     state.lastSavedMetadataStorageFolder = "";
     state.pendingMetadataStorageFolder = "";
     return true;
+  }
+  if (!(await confirmMetadataReplacement(plugin, nextFolder))) {
+    state.pendingMetadataStorageFolder = state.lastSavedMetadataStorageFolder;
+    return false;
   }
   plugin.settings.metadataStorageFolder = nextFolder;
   if (plugin.settings.metadataStorageMode === "vault-location") {

@@ -1,5 +1,6 @@
 import { App, Notice, normalizePath } from "obsidian";
 import type {
+  Feed,
   FeedItem,
   ArticleUserState,
   RssDashboardSettings,
@@ -10,7 +11,16 @@ import {
   comparableSnapshotJson,
   withSyncNonce,
 } from "./storage-json";
-import { replaceFileWithTemp, writeVerifiedTemp } from "../utils/file-replace";
+import {
+  FileArrivedDuringReplaceError,
+  replaceFileWithTemp,
+  writeVerifiedTemp,
+} from "../utils/file-replace";
+import {
+  largeUserStateNotice,
+  sizeOverSyncLimit,
+} from "../utils/sync-file-size";
+import { isHiddenFromSync } from "./feed-storage-shard";
 import {
   UserStateJournal,
   foldUserStateJournalRecords,
@@ -18,6 +28,7 @@ import {
   type SavedArticleStates,
   type UserStateJournalChange,
 } from "./user-state-journal";
+import { UserStateCopies, parseUserStateFile } from "./user-state-copies";
 
 /**
  * `user-state.json` schema version. Version 2 keys `states` by
@@ -79,6 +90,9 @@ function hasArticleStateSignal(item: FeedItem): boolean {
   );
 }
 
+/** How often a save starts again after a file arrived in its place (#2286). */
+const SAVE_ATTEMPTS = 3;
+
 function storageLog(_message: string, _details?: unknown): void {}
 
 function storageError(
@@ -107,11 +121,28 @@ export interface UserStateStoreOptions {
   hydratedShardGuidsByFeedId: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
+/**
+ * The contents of `user-state.json`; `restored` when an older copy replaces
+ * them, `recovered` when they come from the temporary file of a save that was
+ * cut short.
+ */
+type UserStateReadResult =
+  | { status: "missing" }
+  | { status: "unreadable" }
+  | {
+      status: "ok";
+      file: UserStateFile;
+      restored?: true;
+      recovered?: true;
+    };
+
 export interface UserStateSaveOptions {
   /** Trust loaded flags, including explicit resets and import rollback snapshots. */
   authoritativeLoadedState?: boolean;
   /** Only forward bundle restores invalidate pre-import absence evidence. */
   restoresArticlePresence?: boolean;
+  /** Reject instead of skipping the save when the file is unreadable. */
+  requireWrite?: boolean;
 }
 
 /**
@@ -156,6 +187,11 @@ export class UserStateStore {
   private onUserStateHealthChange?: () => void;
   private app: App;
   private journal: UserStateJournal | null = null;
+  private copies: UserStateCopies | null = null;
+  private hasNotifiedRestore = false;
+  private hasNotifiedLargeFile = false;
+  /** Whether the loaded marks come from an older copy that no save wrote yet. */
+  private isLoadedFromCopy = false;
   /**
    * The states and checkpoints the current load replayed over, waiting for the
    * load to finish so the write gate is open again. The load holds the gate
@@ -170,6 +206,20 @@ export class UserStateStore {
    * save would write this device's older values over it (#2129).
    */
   private replayedThroughByDevice: Record<string, number> | null = null;
+  /**
+   * Whether the last load replayed a change of this device that the snapshot
+   * it read does not hold (#2229), or kept state that it lacks (#2258).
+   */
+  private hasUnsharedChanges = false;
+  /**
+   * Article state as this session last loaded or saved it. A feed deleted on
+   * another device loses its state in the shared file there. If this device
+   * keeps the feed, that file must not clear the state here too (#2258).
+   */
+  private lastKnownStates: {
+    path: string;
+    states: Record<string, ArticleUserState>;
+  } | null = null;
   /** Settles once every save requested so far has finished (#2091). */
   private saveChain: Promise<void> = Promise.resolve();
   /** Configured by the settings store, which owns the one write gate. */
@@ -202,6 +252,9 @@ export class UserStateStore {
     // never touch `user-state.json` (#1380). Journal writes are serialized by the journal's own chain.
     this.journal = pluginDir
       ? new UserStateJournal(this.app, { pluginDir })
+      : null;
+    this.copies = pluginDir
+      ? new UserStateCopies(this.app, { pluginDir })
       : null;
   }
 
@@ -252,16 +305,23 @@ export class UserStateStore {
   public async applyToFeeds(settings: RssDashboardSettings): Promise<boolean> {
     this.pendingLoadTruncation = null;
     this.replayedThroughByDevice = null;
+    this.hasUnsharedChanges = false;
     this.restoredUserStateKeys.clear();
     const userStateResult = await this.readUserState(settings);
     this.recordUserStateHealth(userStateResult.status);
     const userState =
       userStateResult.status === "ok" ? userStateResult.file : null;
     const userStateLoaded = Boolean(userState);
+    const isRestored =
+      userStateResult.status === "ok" && userStateResult.restored === true;
+    this.isLoadedFromCopy = isRestored;
+    if (isRestored) this.notifyRestored();
     const { states: resolvedStates } = this.resolvePersistedUserState(
       userState,
       settings,
     );
+    const didKeepStates =
+      userState !== null && this.keepKnownStates(settings, resolvedStates);
     // An unreadable snapshot cannot be rewritten, so its file also refuses
     // every save. Replaying pending records over it would show state this
     // session can never persist, so replay is skipped and the default state is
@@ -272,6 +332,18 @@ export class UserStateStore {
       resolvedStates,
       userStateResult.status !== "unreadable",
     );
+    // After the replay, which sets it for the journal's own changes.
+    const isRecovered =
+      userStateResult.status === "ok" && userStateResult.recovered === true;
+    if (didKeepStates || isRestored || isRecovered) {
+      this.hasUnsharedChanges = true;
+    }
+    if (userState) {
+      this.lastKnownStates = {
+        path: this.getUserStatePath(settings),
+        states: { ...this.knownStatesFor(settings), ...resolvedStates },
+      };
+    }
     for (const feed of settings.feeds) {
       const feedId = feed.feedId ?? "";
       for (const item of feed.items) {
@@ -290,6 +362,88 @@ export class UserStateStore {
       }
     }
     return userStateLoaded;
+  }
+
+  /** Applies article state to one recovered shard without resetting load bookkeeping. */
+  public async applyToFeed(
+    settings: RssDashboardSettings,
+    feed: Feed,
+  ): Promise<void> {
+    const userStateResult = await this.readUserState(settings);
+    this.recordUserStateHealth(userStateResult.status);
+    const userState =
+      userStateResult.status === "ok" ? userStateResult.file : null;
+    const scopedSettings = { ...settings, feeds: [feed] };
+    const { states } = this.resolvePersistedUserState(
+      userState,
+      scopedSettings,
+    );
+    if (userState) this.keepKnownStates(scopedSettings, states);
+    await this.replayJournal(
+      scopedSettings,
+      userState,
+      states,
+      userStateResult.status !== "unreadable",
+      false,
+    );
+    for (const item of feed.items) {
+      const state = states[userStateKey(feed.feedId ?? "", item.guid)];
+      if (state) {
+        applyPersistedState(item, state);
+      } else {
+        item.read = false;
+        item.starred = false;
+        item.tags = [];
+        item.saved = false;
+        delete item.savedFilePath;
+        delete item.playbackProgress;
+      }
+    }
+  }
+
+  private knownStatesFor(
+    settings: RssDashboardSettings,
+  ): Record<string, ArticleUserState> {
+    return this.lastKnownStates?.path === this.getUserStatePath(settings)
+      ? this.lastKnownStates.states
+      : {};
+  }
+
+  /**
+   * Adds the last known state of each loaded article that the file has no entry
+   * for, and returns whether it added any. A star or read mark that another
+   * device removed keeps its entry, so a missing one is no such change (#2258).
+   */
+  private keepKnownStates(
+    settings: RssDashboardSettings,
+    states: Record<string, ArticleUserState>,
+  ): boolean {
+    const known = this.knownStatesFor(settings);
+    let didKeep = false;
+    for (const feed of settings.feeds) {
+      for (const item of feed.items) {
+        const key = userStateKey(feed.feedId ?? "", item.guid);
+        if (states[key] || !known[key]) continue;
+        states[key] = cloneJson(known[key]);
+        didKeep = true;
+      }
+    }
+    return didKeep;
+  }
+
+  /** A feed that is gone here must not get its state back later (#2258). */
+  public forgetUnlistedStates(settings: RssDashboardSettings): void {
+    if (this.lastKnownStates === null) return;
+    const listed = new Set(settings.feeds.map((feed) => feed.feedId ?? ""));
+    const { path, states } = this.lastKnownStates;
+    const isListed = (key: string) => listed.has(feedIdOfStateKey(key));
+    if (Object.keys(states).every(isListed)) return;
+    this.lastKnownStates = {
+      path,
+      states: Object.fromEntries(
+        Object.entries(states).filter(([key]) => isListed(key)),
+      ),
+    };
   }
 
   private getMetadataFolder(settings: RssDashboardSettings): string {
@@ -315,6 +469,7 @@ export class UserStateStore {
     snapshot: UserStateFile | null,
     states: Record<string, ArticleUserState>,
     replay: boolean,
+    trackLoadBookkeeping = true,
   ): Promise<void> {
     if (!this.journal || settings.storageMode !== "vault-shards-v2") return;
     const checkpointByDevice = this.resolvedCheckpointByDevice(snapshot);
@@ -327,7 +482,7 @@ export class UserStateStore {
     );
     const records = await this.journal.read();
     if (!replay) {
-      this.replayedThroughByDevice = {};
+      if (trackLoadBookkeeping) this.replayedThroughByDevice = {};
       return;
     }
     const replayedThroughByDevice = foldUserStateJournalRecords(
@@ -340,11 +495,17 @@ export class UserStateStore {
     // are not covered until a save writes them (#2129). The load holds the write
     // gate closed until it finishes, though, so hand the truncation to
     // `completeLoad` for once the gate reopens (#1520).
-    this.pendingLoadTruncation = {
-      states: snapshot?.states ?? {},
-      checkpointByDevice,
-    };
-    this.replayedThroughByDevice = replayedThroughByDevice;
+    if (trackLoadBookkeeping) {
+      this.pendingLoadTruncation = {
+        states: snapshot?.states ?? {},
+        checkpointByDevice,
+      };
+      this.replayedThroughByDevice = replayedThroughByDevice;
+      const { deviceId } = this.journal;
+      this.hasUnsharedChanges =
+        (replayedThroughByDevice[deviceId] ?? 0) >
+        (checkpointByDevice[deviceId] ?? 0);
+    }
   }
 
   /**
@@ -358,6 +519,17 @@ export class UserStateStore {
     const loaded = this.pendingLoadTruncation;
     this.pendingLoadTruncation = null;
     if (loaded) await this.truncateJournal(loaded.checkpointByDevice, loaded);
+  }
+
+  /**
+   * Whether `user-state.json` lacked a change of this device when it was last
+   * loaded, such as after sync replaced it with another device's copy, or the
+   * state of a feed this device keeps (#2258). Other
+   * devices see that change only once this device writes the file again
+   * (#2229). Another device's records do not count: that device writes them.
+   */
+  public lacksChangesOfThisDevice(): boolean {
+    return this.hasUnsharedChanges;
   }
 
   /**
@@ -425,27 +597,136 @@ export class UserStateStore {
     return (await this.app.vault.adapter.exists(path)) ? path : null;
   }
 
+  /**
+   * Reads `user-state.json`. A damaged one, such as an empty file after a
+   * device crash, is replaced by this device's older copy, and the next save
+   * writes that over it. A missing one is not: it may still arrive through
+   * sync (#2268).
+   */
   private async readUserState(
     settings: RssDashboardSettings,
-  ): Promise<
-    | { status: "missing" }
-    | { status: "unreadable" }
-    | { status: "ok"; file: UserStateFile }
-  > {
+  ): Promise<UserStateReadResult> {
     const path = this.getUserStatePath(settings);
     const raw = await this.readSnapshotRecoveringTemp(path);
-    if (raw === null) {
-      return { status: "missing" };
+    if (raw === null) return { status: "missing" };
+    const file = parseUserStateFile(raw);
+    if (file) return { status: "ok", file };
+    const interrupted = await this.readInterruptedSave(path);
+    if (interrupted) {
+      return { status: "ok", file: interrupted, recovered: true };
     }
+    const copy = await this.readCopy(settings);
+    if (!copy) return { status: "unreadable" };
+    await this.copies?.keepDamaged(raw);
+    return { status: "ok", file: copy, restored: true };
+  }
+
+  /**
+   * The marks of a save in place that was cut short, which leaves
+   * `user-state.json` damaged and its temporary file whole (#2276).
+   */
+  private async readInterruptedSave(
+    path: string,
+  ): Promise<UserStateFile | null> {
+    const tempPath = `${path}.tmp`;
+    if (!(await this.app.vault.adapter.exists(tempPath))) return null;
+    return parseUserStateFile(await this.app.vault.adapter.read(tempPath));
+  }
+
+  /** This device's older copy, brought up to date with this session. */
+  private async readCopy(
+    settings: RssDashboardSettings,
+  ): Promise<UserStateFile | null> {
+    if (settings.storageMode !== "vault-shards-v2") return null;
+    const path = this.getUserStatePath(settings);
+    const copy = await this.copies?.newest(path);
+    if (!copy) return null;
+    const known = cloneJson(this.knownStatesFor(settings));
+    return { ...copy, states: { ...copy.states, ...known } };
+  }
+
+  /**
+   * Whether sync delivered a usable file after the damaged one was replaced in
+   * memory by an older copy. Reads without recording: nothing is loaded yet.
+   */
+  public async hasFileArrivedAfterRestore(
+    settings: RssDashboardSettings,
+  ): Promise<boolean> {
+    if (!this.isLoadedFromCopy) return false;
     try {
-      const parsed = JSON.parse(raw) as UserStateFile;
-      if (parsed && typeof parsed.states === "object") {
-        return { status: "ok", file: parsed };
-      }
-    } catch (e) {
-      storageError("Failed to parse user-state.json", e);
+      const path = this.getUserStatePath(settings);
+      return (
+        parseUserStateFile(await this.app.vault.adapter.read(path)) !== null
+      );
+    } catch {
+      return false;
     }
-    return { status: "unreadable" };
+  }
+
+  /**
+   * Reads the file that a save builds on. If the loaded marks come from an
+   * older copy and a usable file has arrived since, that file is loaded first.
+   * The save would otherwise write the older marks over newer ones (#2268).
+   */
+  private async readBeforeSave(
+    settings: RssDashboardSettings,
+    options: UserStateSaveOptions,
+  ): Promise<UserStateReadResult> {
+    if (
+      !this.isLoadedStateFinal(options) &&
+      (await this.hasFileArrivedAfterRestore(settings))
+    ) {
+      await this.applyToFeeds(settings);
+    }
+    return this.readUserState(settings);
+  }
+
+  /** Whether the loaded marks were chosen as a whole, such as by an import. */
+  private isLoadedStateFinal(options: UserStateSaveOptions): boolean {
+    return Boolean(
+      options.authoritativeLoadedState || options.restoresArticlePresence,
+    );
+  }
+
+  /**
+   * Applies what a file that arrived during a save changed since `previous`,
+   * the file that save was built on. A save trusts the loaded marks, so the next
+   * attempt would otherwise write the older ones over it (#2286). This device's
+   * own pending changes stay on top.
+   */
+  private async takeInArrivedStates(
+    settings: RssDashboardSettings,
+    previous: UserStateReadResult,
+  ): Promise<void> {
+    const arrived = await this.readUserState(settings);
+    if (arrived.status !== "ok") return;
+    const before = this.resolvePersistedUserState(
+      previous.status === "ok" ? previous.file : null,
+      settings,
+    ).states;
+    const { states } = this.resolvePersistedUserState(arrived.file, settings);
+    await this.replayJournal(settings, arrived.file, states, true, false);
+    for (const feed of settings.feeds) {
+      for (const item of feed.items) {
+        const key = userStateKey(feed.feedId ?? "", item.guid);
+        const state = states[key];
+        // A missing entry is no change by another device (#2258).
+        if (!state || JSON.stringify(state) === JSON.stringify(before[key])) {
+          continue;
+        }
+        applyPersistedState(item, state);
+        this.syncedUserStateKeys.add(key);
+      }
+    }
+  }
+
+  private notifyRestored(): void {
+    if (this.hasNotifiedRestore) return;
+    this.hasNotifiedRestore = true;
+    new Notice(
+      "RSS Dashboard: user-state.json was damaged. Your read, starred, saved and tag marks were restored from a copy on this device. The latest changes may be missing.",
+      10000,
+    );
   }
 
   /**
@@ -478,8 +759,8 @@ export class UserStateStore {
     return result.status === "ok" ? result.file : null;
   }
 
-  // An existing but unreadable file is the only copy of the user's article
-  // state, so it is never overwritten; warn once per session instead.
+  // Without a copy on this device, an unreadable file may be all that is left
+  // of the user's article state, so no save overwrites it; warn once instead.
   private warnUserStateUnreadable(): void {
     if (this.warnedUserStateUnreadable) {
       return;
@@ -552,14 +833,41 @@ export class UserStateStore {
     settings: RssDashboardSettings,
     options: UserStateSaveOptions = {},
   ): Promise<void> {
-    const run = this.saveChain.then(() => this.saveSnapshot(settings, options));
+    const run = this.saveChain.then(() =>
+      this.saveTakingInArrivals(settings, options),
+    );
     this.saveChain = run.catch(() => undefined);
     return run;
+  }
+
+  /** Whether a save would be written, rather than skipped for an unreadable file. */
+  public async isSnapshotWritable(
+    settings: RssDashboardSettings,
+  ): Promise<boolean> {
+    await this.settleSaves();
+    return (await this.readUserState(settings)).status !== "unreadable";
   }
 
   /** Resolves once every save requested so far has finished or failed. */
   public settleSaves(): Promise<void> {
     return this.saveChain;
+  }
+
+  /** Saves again if a file from another device got in the way (#2286). */
+  private async saveTakingInArrivals(
+    settings: RssDashboardSettings,
+    options: UserStateSaveOptions,
+  ): Promise<void> {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await this.saveSnapshot(settings, options);
+      } catch (error) {
+        const isRetried =
+          error instanceof FileArrivedDuringReplaceError &&
+          attempt < SAVE_ATTEMPTS;
+        if (!isRetried) throw error;
+      }
+    }
   }
 
   private async saveSnapshot(
@@ -571,9 +879,12 @@ export class UserStateStore {
     // hasn't synced yet, or whose item retention pruned) must not read as
     // intent to delete its state (issue #278). Start from what's already on
     // disk and only touch entries for items actually loaded right now.
-    const existing = await this.readUserState(settings);
+    const existing = await this.readBeforeSave(settings, options);
     this.recordUserStateHealth(existing.status);
     if (existing.status === "unreadable") {
+      if (options.requireWrite) {
+        throw new Error("user-state.json is unreadable.");
+      }
       return;
     }
     const { states, unattributed } = this.resolvePersistedUserState(
@@ -670,12 +981,9 @@ export class UserStateStore {
       unrecognizedFeedSinceByFeedId,
     });
 
-    // A save that changes nothing must leave the file untouched: the fresh
-    // sync nonce alone would make Obsidian Sync see a changed file after every
-    // plugin load (#1411). The journal bookkeeping below still runs.
-    if (!(await this.isSnapshotUnchanged(settings, existing, userStateFile))) {
-      await this.writeUserState(settings, userStateFile);
-    }
+    await this.writeIfChanged(settings, options, existing, userStateFile);
+    this.isLoadedFromCopy = false;
+    await this.saveCopyIfDue(settings, userStateFile);
     // Keep the records this checkpoint just folded in: a sync client can
     // replace the snapshot with an older copy right after the write, and the
     // journal is the only copy of that change until a later read shows the
@@ -688,6 +996,8 @@ export class UserStateStore {
       checkpointByDevice,
     });
     this.restoredUserStateKeys = stagedRestoredKeys;
+    this.lastKnownStates = { path: this.getUserStatePath(settings), states };
+    this.forgetUnlistedStates(settings);
     settleRemovals();
     storageLog(
       "Saved user-state.json with " + Object.keys(states).length + " entries.",
@@ -695,19 +1005,53 @@ export class UserStateStore {
   }
 
   /**
+   * A save that changes nothing must leave the file untouched: the fresh sync
+   * nonce alone would make Obsidian Sync see a changed file after every plugin
+   * load (#1411).
+   */
+  private async writeIfChanged(
+    settings: RssDashboardSettings,
+    options: UserStateSaveOptions,
+    existing: UserStateReadResult,
+    userStateFile: UserStateFile,
+  ): Promise<void> {
+    if (await this.isSnapshotUnchanged(settings, existing, userStateFile)) {
+      return;
+    }
+    try {
+      await this.writeUserState(settings, userStateFile);
+    } catch (error) {
+      if (
+        error instanceof FileArrivedDuringReplaceError &&
+        !this.isLoadedStateFinal(options)
+      ) {
+        await this.takeInArrivedStates(settings, existing);
+      }
+      throw error;
+    }
+  }
+
+  private async saveCopyIfDue(
+    settings: RssDashboardSettings,
+    saved: UserStateFile,
+  ): Promise<void> {
+    if (settings.storageMode !== "vault-shards-v2") return;
+    await this.copies?.saveIfDue(this.getUserStatePath(settings), saved);
+  }
+
+  /**
    * Whether `userStateFile` holds exactly what is already in place on disk.
-   * A snapshot recovered from the sibling `.tmp` is not yet in place, so it
-   * never counts as unchanged.
+   * A snapshot recovered from the sibling `.tmp` or from an older copy is not
+   * yet in place, so it never counts as unchanged.
    */
   private async isSnapshotUnchanged(
     settings: RssDashboardSettings,
-    existing:
-      | { status: "missing" }
-      | { status: "unreadable" }
-      | { status: "ok"; file: UserStateFile },
+    existing: UserStateReadResult,
     userStateFile: UserStateFile,
   ): Promise<boolean> {
-    if (existing.status !== "ok") return false;
+    if (existing.status !== "ok" || existing.restored || existing.recovered) {
+      return false;
+    }
     if (
       comparableSnapshotJson(existing.file) !==
       comparableSnapshotJson(userStateFile)
@@ -1052,13 +1396,27 @@ export class UserStateStore {
       }
     }
 
-    const content = JSON.stringify(userStateFile, null, 2);
-    const writeUserState = () => this.writeUserStateAtomically(path, content);
+    const indented = JSON.stringify(userStateFile, null, 2);
+    const isLarge = sizeOverSyncLimit(indented) !== null;
+    const content = isLarge ? JSON.stringify(userStateFile) : indented;
+    const writeUserState = () =>
+      this.writeUserStateSafely(path, content, isLarge);
     if (this.writeWrapper) {
       await this.writeWrapper({ path, content }, writeUserState);
     } else {
       await writeUserState();
     }
+    if (isLarge && !isHiddenFromSync(normalizedFolder)) {
+      this.notifyLargeFile(content);
+    }
+  }
+
+  /** Says once a session that Obsidian Sync Standard skips the file. */
+  private notifyLargeFile(content: string): void {
+    const bytes = sizeOverSyncLimit(content);
+    if (bytes === null || this.hasNotifiedLargeFile) return;
+    this.hasNotifiedLargeFile = true;
+    new Notice(largeUserStateNotice(bytes), 10000);
   }
 
   /**
@@ -1066,15 +1424,24 @@ export class UserStateStore {
    * so a sync tool or crash never observes a partially written
    * `user-state.json` (#1387). The old snapshot is only removed once the
    * temporary file reads back whole (#2091).
+   *
+   * With `inPlace`, the snapshot is written over instead. Obsidian Sync can
+   * take the replacement for a deletion, and does not undo it when the new file
+   * is over its size limit, so the other devices lost the file (#2276). The
+   * temporary file stays until the snapshot reads back whole, so one complete
+   * copy exists at every step.
    */
-  private async writeUserStateAtomically(
+  private async writeUserStateSafely(
     path: string,
     content: string,
+    inPlace: boolean,
   ): Promise<void> {
     const tempPath = `${path}.tmp`;
     try {
       await writeVerifiedTemp(this.app.vault.adapter, tempPath, content);
-      await replaceFileWithTemp(this.app.vault.adapter, tempPath, path);
+      if (!inPlace) {
+        await replaceFileWithTemp(this.app.vault.adapter, tempPath, path);
+      }
     } catch (error) {
       try {
         // Once the old snapshot is gone the temporary file is the only copy,
@@ -1087,6 +1454,13 @@ export class UserStateStore {
         // harmless and never read as the snapshot.
       }
       throw error;
+    }
+    if (!inPlace) return;
+    await writeVerifiedTemp(this.app.vault.adapter, path, content);
+    try {
+      await this.app.vault.adapter.remove(tempPath);
+    } catch {
+      // It is read only when the snapshot is missing or damaged.
     }
   }
 }

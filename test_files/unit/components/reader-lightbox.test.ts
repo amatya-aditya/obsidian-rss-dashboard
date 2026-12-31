@@ -11,6 +11,7 @@ describe("ReaderLightbox", () => {
 
   it("mounts to document body when opened and renders toolbar buttons", () => {
     const lightbox = new ReaderLightbox({
+      app: {} as never,
       source: {
         previewUrl: "https://example.com/thumb.jpg",
         fullUrl: "https://example.com/full.jpg",
@@ -60,6 +61,7 @@ describe("ReaderLightbox", () => {
 
   it("handles image load events by hiding spinner and preview", () => {
     const lightbox = new ReaderLightbox({
+      app: {} as never,
       source: {
         previewUrl: "https://example.com/thumb.jpg",
         fullUrl: "https://example.com/full.jpg",
@@ -116,6 +118,7 @@ describe("ReaderLightbox", () => {
     );
 
     const lightbox = new ReaderLightbox({
+      app: {} as never,
       source: {
         previewUrl: "https://example.com/thumb.jpg",
         fullUrl,
@@ -143,6 +146,7 @@ describe("ReaderLightbox", () => {
 
   it("keeps the preview sharp when the full image fails to load", () => {
     const lightbox = new ReaderLightbox({
+      app: {} as never,
       source: {
         previewUrl: "https://example.com/thumb.jpg",
         fullUrl: "https://example.com/full.jpg",
@@ -170,6 +174,7 @@ describe("ReaderLightbox", () => {
 
   it("toggles zoom on double-click on stage", () => {
     const lightbox = new ReaderLightbox({
+      app: {} as never,
       source: {
         previewUrl: "https://example.com/thumb.jpg",
         fullUrl: "https://example.com/full.jpg",
@@ -207,6 +212,7 @@ describe("ReaderLightbox", () => {
 
   it("closes on Escape key press", () => {
     const lightbox = new ReaderLightbox({
+      app: {} as never,
       source: {
         previewUrl: "https://example.com/thumb.jpg",
         fullUrl: "https://example.com/full.jpg",
@@ -234,6 +240,7 @@ describe("ReaderLightbox", () => {
     window.open = windowOpenMock;
 
     const lightbox = new ReaderLightbox({
+      app: {} as never,
       source: {
         previewUrl: "https://example.com/thumb.jpg",
         fullUrl: "https://example.com/full.jpg",
@@ -281,6 +288,7 @@ describe("ReaderLightbox", () => {
     window.open = windowOpenMock;
 
     const lightbox = new ReaderLightbox({
+      app: {} as never,
       source: {
         previewUrl: "https://example.com/thumb.jpg",
         fullUrl: "https://example.com/full.jpg",

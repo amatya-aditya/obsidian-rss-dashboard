@@ -9,6 +9,7 @@ import {
 import type { FeedItem } from "../types/types";
 import {
   ensureVaultFolder,
+  folderCaseKey,
   indexedFolderPath,
   trashVaultFile,
 } from "../utils/vault-files";
@@ -18,6 +19,7 @@ import {
   legacyExpectedPodcastAudioPath,
   normalizedPodcastAudioFolder,
 } from "./podcast-download-paths";
+import { renamedVaultPath } from "./podcast-download-rename";
 import {
   downloadPodcastAudio,
   type PodcastDownloadProgress,
@@ -37,6 +39,7 @@ export type PodcastAudioFileState =
 export interface PodcastDownloadRecordWriter {
   record(path: string, at?: number): number;
   forgetMany(paths: readonly string[]): void;
+  paths(): string[];
 }
 
 /**
@@ -117,8 +120,33 @@ export class PodcastDownloadService {
     if (currentFile) return currentFile;
 
     const legacyPath = legacyExpectedPodcastAudioPath(folder, item);
-    if (legacyPath === currentPath) return null;
-    return this.indexedFile(legacyPath);
+    if (legacyPath !== currentPath) {
+      const legacyFile = this.indexedFile(legacyPath);
+      if (legacyFile) return legacyFile;
+    }
+
+    return this.fileInEarlierFolder(folder, [currentPath, legacyPath]);
+  }
+
+  /**
+   * A copy this device downloaded before the audio folder setting changed
+   * (#2430). Only recorded files count: the record is what tells the plugin's
+   * own download from a same-named file somewhere else in the vault.
+   */
+  private fileInEarlierFolder(
+    folder: string,
+    expectedPaths: readonly string[],
+  ): TFile | null {
+    const tails = expectedPaths.map((path) =>
+      folderCaseKey(path.slice(folder.length)),
+    );
+    for (const path of this.records?.paths() ?? []) {
+      const key = folderCaseKey(path);
+      if (!tails.some((tail) => key.endsWith(tail))) continue;
+      const file = this.indexedFile(path);
+      if (file) return file;
+    }
+    return null;
   }
 
   /** The file at `path`, also when its folders differ from `path` in case. */
@@ -257,6 +285,36 @@ export class PodcastDownloadService {
 
   isPathDeletionPending(path: string): boolean {
     return this.pendingDeletes.has(normalizePath(path));
+  }
+
+  /**
+   * Keeps queued deletions on a renamed file or folder, so Undo still works. A
+   * file moved out of the podcast folder leaves the queue. A download that was
+   * already in an earlier folder stays queued, because the list still shows it.
+   */
+  followRename(oldPath: string, newPath: string): void {
+    const queued = [...this.pendingDeletes];
+    const inFolder = folderCaseKey(`${this.normalizedFolder()}/`);
+    const recorded = new Set(this.records?.paths() ?? []);
+    const moved = queued.flatMap((path) => {
+      const target = renamedVaultPath(path, oldPath, newPath);
+      if (target === null) return [path];
+      if (folderCaseKey(target).startsWith(inFolder)) return [target];
+      // Leaving the current folder cancels, so automatic deletion never
+      // follows a file out of it.
+      const wasInFolder = folderCaseKey(path).startsWith(inFolder);
+      return !wasInFolder && recorded.has(target) ? [target] : [];
+    });
+    if (
+      moved.length === queued.length &&
+      moved.every((path, index) => path === queued[index])
+    ) {
+      return;
+    }
+    this.pendingDeletes.clear();
+    for (const path of moved) this.pendingDeletes.add(path);
+    this.persistPendingDeletes();
+    this.notifyChanged();
   }
 
   /** The files queued for deletion, in the order they were queued. */
@@ -405,7 +463,11 @@ export class PodcastDownloadService {
       const path = changedPath.toLowerCase();
       const folder = this.normalizedFolder().toLowerCase();
       // The folder itself counts: deleting or moving it removes every copy.
-      return path === folder || path.startsWith(`${folder}/`);
+      if (path === folder || path.startsWith(`${folder}/`)) return true;
+      return (this.records?.paths() ?? []).some((recorded) => {
+        const key = recorded.toLowerCase();
+        return key === path || key.startsWith(`${path}/`);
+      });
     };
     this.folderWatchers.push(
       this.app.vault.on("delete", (file: TAbstractFile) => {

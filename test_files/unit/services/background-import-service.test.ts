@@ -8,6 +8,7 @@
  * Each test covers a targeted scenario without any service code existing yet.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Platform } from "obsidian";
 import {
   DEFAULT_SETTINGS,
   type Feed,
@@ -113,6 +114,23 @@ describe("BackgroundImportService", () => {
   // ── createPlaceholderFeed ────────────────────────────────────────────────────
 
   describe("createPlaceholderFeed", () => {
+    it("gives a feed without its own item limit the phone's limit (#2287)", () => {
+      const service = new BackgroundImportService(makeDeps({ maxItems: 500 }));
+      const wasMobile = Platform.isMobile;
+      Platform.isMobile = true;
+      try {
+        const placeholder = (
+          service as unknown as TestableBackgroundImportService
+        ).createPlaceholderFeed({
+          title: "Feed",
+          url: "https://example.com/feed.xml",
+        });
+        expect(placeholder.maxItemsLimit).toBe(50);
+      } finally {
+        Platform.isMobile = wasMobile;
+      }
+    });
+
     it("sets folder to defaultYouTubeFolder when mediaType is 'video' and no folder is provided", async () => {
       const deps = makeDeps();
       const service = new BackgroundImportService(deps);
@@ -171,6 +189,27 @@ describe("BackgroundImportService", () => {
       });
 
       expect(placeholder.maxItemsLimit).toBe(75);
+    });
+
+    it("gives a feed the phone's item limit (#2287)", () => {
+      const wasMobile = Platform.isMobile;
+      Platform.isMobile = true;
+      try {
+        const service = new BackgroundImportService(
+          makeDeps({ maxItems: 200 }),
+        );
+
+        const placeholder = (
+          service as unknown as TestableBackgroundImportService
+        ).createPlaceholderFeed({
+          title: "No Limit",
+          url: "https://example.com/feed.xml",
+        });
+
+        expect(placeholder.maxItemsLimit).toBe(50);
+      } finally {
+        Platform.isMobile = wasMobile;
+      }
     });
 
     it("preserves an explicit Off scanInterval sentinel from the candidate", async () => {
@@ -381,11 +420,25 @@ describe("BackgroundImportService", () => {
       coverImage: "",
     });
     const deps = makeDeps({
-      feeds: [{ ...stored, items: [article("old", true), article("a", true)] }],
+      feeds: [
+        {
+          ...stored,
+          items: [
+            article("old", true),
+            article("a", true),
+            // The feed has this one under its own ID (#2180).
+            {
+              ...article("c", true),
+              guid: "reader/item/c",
+              starredImportedAt: 1,
+            },
+          ],
+        },
+      ],
     });
     deps.feedParser.parseFeed = vi.fn().mockResolvedValue({
       ...stored,
-      items: [article("a", false), article("b", false)],
+      items: [article("a", false), article("b", false), article("c", false)],
     });
     const service = new BackgroundImportService(
       deps,
@@ -397,7 +450,7 @@ describe("BackgroundImportService", () => {
     const items = deps._settings.feeds[0]?.items ?? [];
     expect(
       Object.fromEntries(items.map((item) => [item.guid, item.starred])),
-    ).toEqual({ old: true, a: true, b: false });
+    ).toEqual({ old: true, a: true, b: false, "reader/item/c": true });
   });
 
   describe("parseFeedWithTimeout", () => {
@@ -1114,6 +1167,7 @@ describe("BackgroundImportService", () => {
       });
       const testable = service as unknown as TestableBackgroundImportService;
       testable.ownsGlobalOperation = true;
+      testable.backgroundImportSignal = new AbortController().signal;
       // A cancelled worker returns without shifting its feed off the queue,
       // so one item remains when the finally block runs.
       testable.backgroundImportQueue = [{ ...feed, importStatus: "pending" }];

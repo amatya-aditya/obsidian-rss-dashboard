@@ -33,6 +33,7 @@ import { cleanFetchedArticleDocument } from "../utils/reader-html-cleanup";
 import { resolveDisplayDate } from "./feed-parser/feed-retention";
 import {
   buildArticleTemplateValues,
+  feedFolderFor,
   itemTagNames,
   resolveSavedArticleDate,
   type ArticleTemplateValues,
@@ -57,6 +58,7 @@ import {
 import { firstNonFormulaImageUrl } from "../utils/image-url-utils";
 import { resolveAbsoluteHttpUrl } from "../utils/url-utils";
 import { AD_CONTAINER_SELECTOR } from "../utils/ad-containers";
+import { removeReportingAttributes } from "../utils/safe-html";
 import { escapeYamlDoubleQuoted } from "../utils/yaml-escape";
 import { ensureVaultFolder } from "../utils/vault-files";
 import { ONE_SAVE_OVERRIDE_TEMPLATE_ID } from "../utils/saved-template-utils";
@@ -141,6 +143,7 @@ export function buildArticleFilename(
   filenamePattern: string | undefined,
   addSavedTag: boolean,
   useFirstSeenDateFallback = false,
+  feedFolder?: string,
 ): string {
   if (filenamePattern?.trim()) {
     const tags = (item.tags ?? [])
@@ -154,6 +157,7 @@ export function buildArticleFilename(
         articleDate: date ?? new Date(),
         now: () => new Date(),
         tagNames: addSavedTag ? withSavedTagName(tags) : tags,
+        feedFolder,
         image: normalizeSubstackImageUrl(
           firstNonFormulaImageUrl([
             item.coverImage,
@@ -299,6 +303,7 @@ export class ArticleSaver {
 
     replaceYouTubeEmbedsInHtmlNote(doc);
     this.stripAdsAndNonContentNodes(doc);
+    removeReportingAttributes(doc);
     this.absolutizeImageSources(doc, baseUrl);
 
     doc.querySelectorAll("img").forEach((img) => {
@@ -434,6 +439,7 @@ export class ArticleSaver {
         : tagNames,
       image: () => this.getFallbackHeroUrl(item),
       feedLanguage: feedLanguageFor(this.getFeeds(), item),
+      feedFolder: feedFolderFor(this.getFeeds(), item),
       contentSource: writtenVersion,
     });
   }
@@ -1056,6 +1062,7 @@ guid: "{{guid}}"
       savedTemplate?.filenamePattern,
       this.settings.addSavedTag,
       this.getUseFirstSeenDateFallback(),
+      feedFolderFor(this.getFeeds(), item),
     );
     const recordedFile =
       item.saved && item.savedFilePath
@@ -1142,6 +1149,7 @@ guid: "{{guid}}"
       filenamePattern,
       this.settings.addSavedTag,
       this.getUseFirstSeenDateFallback(),
+      feedFolderFor(this.getFeeds(), item),
     );
     return findAvailableArticlePath(this.app, normalizedFolder, filename);
   }

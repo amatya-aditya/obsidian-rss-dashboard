@@ -233,6 +233,12 @@
   .modal-container.mod-dim .modal.rss-dashboard-modal-container {
     max-height: 90dvh;
     padding: 15px 14px;
+  }
+}
+
+/* Phones use the full-width bottom sheet from modals.css. */
+@media (min-width: 769px) and (max-width: 1200px) {
+  .modal-container.mod-dim .modal.rss-dashboard-modal-container {
     width: 90vw;
   }
 }

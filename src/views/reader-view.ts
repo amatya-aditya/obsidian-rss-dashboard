@@ -2507,6 +2507,7 @@ export class ReaderView extends ItemView {
       e.stopPropagation();
       const source = resolveFullResolutionImageSource(img);
       const lightbox = new ReaderLightbox({
+        app: this.app,
         source,
         doc: this.containerEl.ownerDocument,
       });
@@ -2959,6 +2960,7 @@ export class ReaderView extends ItemView {
 
     const format = this.getReaderFormat();
     const portal = createReaderFormatPortal({
+      app: this.app,
       anchor: anchor,
       format,
       defaults: DEFAULT_SETTINGS.readerFormat,

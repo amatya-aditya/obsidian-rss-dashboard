@@ -195,7 +195,9 @@ describe("refreshFeeds() pipeline behavior", () => {
     try {
       await vi.advanceTimersByTimeAsync(5_000);
 
-      expect(feed.lastFetchError).toBe("Timed out after 5 seconds");
+      expect(plugin.settings.feeds[0]?.lastFetchError).toBe(
+        "Timed out after 5 seconds",
+      );
     } finally {
       resolveRequest?.(mockRequestUrlResponse(RSS2_BASIC));
       await refreshPromise;
@@ -271,15 +273,18 @@ describe("refreshFeeds() pipeline behavior", () => {
     const refreshPromise = plugin.refreshFeeds([feed]);
     try {
       await vi.advanceTimersByTimeAsync(5_000);
-      expect(feed.lastFetchError).toBe("Timed out after 5 seconds");
+      expect(plugin.settings.feeds[0]?.lastFetchError).toBe(
+        "Timed out after 5 seconds",
+      );
       resolveRequest?.(mockRequestUrlResponse(RSS2_BASIC));
       await refreshPromise;
 
-      feed.refreshTimeoutSeconds = 0;
-      feed.lastFetchError = undefined;
-      const noDeadlinePromise = plugin.refreshFeeds([feed]);
+      const storedFeed = plugin.settings.feeds[0];
+      storedFeed.refreshTimeoutSeconds = 0;
+      storedFeed.lastFetchError = undefined;
+      const noDeadlinePromise = plugin.refreshFeeds([storedFeed]);
       await vi.advanceTimersByTimeAsync(120_000);
-      expect(feed.lastFetchError).toBeUndefined();
+      expect(plugin.settings.feeds[0]?.lastFetchError).toBeUndefined();
       resolveRequest?.(mockRequestUrlResponse(RSS2_BASIC));
       await noDeadlinePromise;
     } finally {
@@ -693,6 +698,7 @@ describe("refreshFeeds() pipeline behavior", () => {
 
     expect(plugin.feedParser.refreshFeed).toHaveBeenCalledWith(feedB, {
       signal: expect.any(AbortSignal),
+      getCurrentFeed: expect.any(Function),
     });
     expect(plugin.feedParser.refreshAllFeeds).not.toHaveBeenCalled();
     expect(plugin.settings.feeds[0].lastUpdated).toBe(100);

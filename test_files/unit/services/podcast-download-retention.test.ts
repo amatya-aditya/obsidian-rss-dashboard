@@ -285,6 +285,23 @@ describe("podcast download retention", () => {
     expect(retention.sweep()).toBe(0);
   });
 
+  it("leaves a recorded download in an earlier folder alone (#2430)", async () => {
+    const app = App.createMock();
+    const path = "Old downloads/Example Show/old episode.mp3";
+    await addAudio(app, path);
+    await addAudio(app, episodeFile("fresh episode"));
+    const downloads = testDownloads();
+    const retention = retentionFor(app, {
+      media: mediaSettings({ podcastDownloadAutoDelete: true }),
+      downloads,
+      records: { getDownloadedAt: () => now - 40 * day },
+    });
+
+    retention.sweep();
+
+    expect(downloads.queued).toEqual([episodeFile("fresh episode")]);
+  });
+
   it("ages a file from this device's own download time", async () => {
     const app = App.createMock();
     const old = episodeFile("old episode");

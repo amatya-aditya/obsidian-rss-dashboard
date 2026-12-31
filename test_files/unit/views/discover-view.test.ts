@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { App, WorkspaceLeaf } from "obsidian";
+import { App, Platform, WorkspaceLeaf } from "obsidian";
 import {
   DEFAULT_SETTINGS,
   type RssDashboardSettings,
@@ -10,6 +10,7 @@ import type {
   DiscoverFilters,
 } from "../../../src/types/discover-types";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
+import { serve } from "../services/feed-parser/helpers/feed-fetch-serve";
 import { DiscoverSidebar } from "../../../src/components/discover-sidebar";
 
 const folderSelectorSpy = vi.hoisted(() => ({
@@ -325,6 +326,30 @@ describe("DiscoverView (P1-3)", () => {
     expect(folderSelectorSpy.calls[0].anchorEl).toBe(addAllButton);
     expect(folderSelectorSpy.calls[0].listOnly).toBe(true);
     expect(folderSelectorSpy.calls[0].defaultFolder).toBe("Uncategorized");
+  });
+
+  it("previews a feed through the selected proxy only (#2112)", async () => {
+    const { view, plugin } = await createView();
+    plugin.settings.corsProxyUrl = "https://my-proxy.com/?url=";
+    const served = serve({});
+    view.loadData();
+    view.render();
+
+    view.containerEl
+      .querySelector<HTMLElement>(".rss-discover-card-preview-btn")
+      ?.click();
+    await vi.waitFor(() =>
+      expect(served.requested.some((url) => url.includes("my-proxy"))).toBe(
+        true,
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain("not found"),
+    );
+
+    const hosts = new Set(served.requested.map((url) => new URL(url).host));
+    expect(hosts.size).toBe(2);
+    expect(hosts).toContain("my-proxy.com");
   });
 
   it("renders desktop sidebar via the shared DiscoverSidebar and moves Smallweb into the sidebar header", async () => {
@@ -964,6 +989,34 @@ describe("DiscoverView (P1-3)", () => {
       expect(menu.classList.contains("active")).toBe(true);
       opener.click();
       expect(menu.classList.contains("active")).toBe(false);
+    });
+
+    it("closes the menu when another view comes to the front on Android", async () => {
+      const { app, view } = await createView();
+      let leafChanged: (leaf: unknown) => void = () => {};
+      Object.assign(app, {
+        keymap: { popScope: vi.fn() },
+        workspace: {
+          on: (_name: string, callback: typeof leafChanged) => {
+            leafChanged = callback;
+            return {};
+          },
+        },
+      });
+      Platform.isAndroidApp = true;
+      try {
+        await (view as unknown as { onOpen(): Promise<void> }).onOpen();
+        const menu = view.containerEl.querySelector(
+          ".rss-discover-mobile-filters-menu",
+        ) as HTMLElement;
+        menu.querySelector("button")?.click();
+
+        leafChanged(null);
+
+        expect(menu.classList.contains("active")).toBe(false);
+      } finally {
+        Platform.isAndroidApp = false;
+      }
     });
 
     it("renders the mobile filters opener as a named native button", async () => {

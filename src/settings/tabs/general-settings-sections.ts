@@ -243,7 +243,7 @@ function renderRefreshIntervalSetting(
   const refreshIntervalSetting = new Setting(containerEl)
     .setName("Auto-refresh interval")
     .setDesc(
-      "How often to refresh all feeds automatically, in minutes. Off by default. A feed can override this in its edit dialog. On mobile, an interval under 60 minutes is raised to 60 when the plugin loads.",
+      "How often to refresh all feeds automatically, in minutes. Off by default. A feed can override this in its edit dialog. A phone or tablet uses at least 60 minutes, even if this value is lower.",
     );
 
   let refreshInterval = plugin.settings.refreshInterval;
@@ -450,7 +450,7 @@ function renderMaxItemsSetting(
   const maxItemsSetting = new Setting(containerEl)
     .setName("Max item limit")
     .setDesc(
-      "Most articles to keep per feed, counted in items. Used for new feeds and as the fallback for feeds without their own limit. The default is 50, and the unlimited option means no limit. Protected articles do not count against it. On mobile, a limit above 50 is lowered to 50 when the plugin loads.",
+      "Most articles to keep per feed, counted in items. Used for new feeds and as the fallback for feeds without their own limit. The default is 50, and the unlimited option means no limit. Protected articles do not count against it. A phone or tablet uses at most 50 for the feeds you add there.",
     );
 
   let maxItemsLimit = plugin.settings.maxItems;

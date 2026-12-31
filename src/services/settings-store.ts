@@ -8,6 +8,7 @@ import {
 } from "obsidian";
 import {
   DEFAULT_SETTINGS,
+  type Feed,
   type FeedItem,
   type RssDashboardSettings,
 } from "../types/types";
@@ -20,6 +21,7 @@ import type {
   FeedStorageRepository,
   PersistSettingsOptions,
 } from "./feed-storage-repository";
+import { StorageWriteBlockedError } from "./feed-storage-runner";
 import type { FeedRefreshScheduler } from "./feed-refresh-scheduler";
 import type { SavedArticleAssociationUpdate } from "./saved-article-association-service";
 import type { UserStateJournalChange } from "./user-state-journal";
@@ -32,11 +34,21 @@ import { comparableSnapshotJson } from "./storage-json";
 import { ownWriteKey, type OwnWriteRecord } from "./own-write-record";
 import {
   groupsKeptFromMemory,
+  isFeedDeletedHere,
   mergeSettingsAgainstAncestor,
   mergeSettingsGroups,
+  type SettingsAncestor,
 } from "./settings-group-merge";
 import { SettingsAncestorStore } from "./settings-ancestor";
-import { isShardBackedMode, normalizeFolderPath } from "./feed-storage-shard";
+import {
+  findEditsDuringLoad,
+  mergeOverLiveSettings,
+} from "./settings-load-edits";
+import {
+  getFeedShardPath,
+  isShardBackedMode,
+  normalizeFolderPath,
+} from "./feed-storage-shard";
 import { collapseDuplicateFeedIds } from "../utils/collapse-duplicate-feed-ids";
 
 function storageLog(_message: string, _details?: unknown): void {}
@@ -95,6 +107,11 @@ interface SettingsBeforeReload {
   filePath: string | null;
   /** Articles in memory before the load, for a feed the file lacks. */
   itemsBefore: Map<string, FeedItem[]>;
+  /**
+   * The ancestor from before the load: a save inside the load writes the
+   * delivered values, which must not count as written here (#2237).
+   */
+  ancestor: SettingsAncestor | null;
 }
 
 export interface SettingsStoreOptions {
@@ -141,6 +158,10 @@ export class SettingsStore {
   wasNullSettingsLoad = false;
   /** Read and written by the plugin; a failed load blocks every save. */
   settingsLoadFailed = false;
+  /** Feeds the last load dropped because this device deleted them (#2244). */
+  private readonly droppedFeedIds = new Set<string>();
+  /** Feeds dropped since startup, in case their shard was only late (#2244). */
+  private readonly droppedFeeds = new Map<string, Feed>();
   private hasNotifiedVaultMetadataFailure = false;
   private settingsLoadGeneration = 0;
   /**
@@ -190,7 +211,19 @@ export class SettingsStore {
   /** The article-state refresh a save started for an unseen synced change. */
   private unseenChangeRefresh: Promise<void> | null = null;
   private loadGateHolders = 0;
+  /** A delivery's reload, until this device's own edits are merged back. */
+  private deliveryReload: Promise<void> | null = null;
   private resolveLoadGate: (() => void) | null = null;
+
+  /** What the last load read, before any edit, in the form a save writes. */
+  private loadedSnapshot: Record<string, unknown> | null = null;
+
+  /** Whether the settings in memory are the defaults a failed load left. */
+  private hasFailedLoadDefaults = false;
+
+  /** Saves that have started and not settled, so a reload can wait for them. */
+  private readonly runningSaves = new Set<Promise<void>>();
+
   private articleStateFlushTimer: number | null = null;
   private queuedArticleStateChanges = 0;
   private articleStateFlush: Promise<void> | null = null;
@@ -418,8 +451,9 @@ export class SettingsStore {
   private loadSaveOptions(
     didMigrate: boolean,
     didCollapseDuplicateFeeds: boolean,
+    didKeepEdits: boolean,
   ): PersistSettingsOptions | undefined {
-    return didMigrate || didCollapseDuplicateFeeds
+    return didMigrate || didCollapseDuplicateFeeds || didKeepEdits
       ? { forceMetadata: true }
       : undefined;
   }
@@ -429,6 +463,7 @@ export class SettingsStore {
     hydrated,
     didMigrateKeywordRules,
     didCollapseDuplicateFeeds,
+    didDropDeletedFeeds,
     didNormalizeAndDedupeItems,
     didClearMissingSavedArticlePaths,
     originalSettingsJson,
@@ -437,6 +472,7 @@ export class SettingsStore {
     hydrated: Awaited<ReturnType<FeedStorageRepository["hydrateSettings"]>>;
     didMigrateKeywordRules: boolean;
     didCollapseDuplicateFeeds: boolean;
+    didDropDeletedFeeds: boolean;
     didNormalizeAndDedupeItems: boolean;
     didClearMissingSavedArticlePaths: boolean;
     originalSettingsJson: string;
@@ -456,6 +492,8 @@ export class SettingsStore {
       this.isTrustedLoad(wasNullLoad, hydrated) &&
       (didMigrateKeywordRules ||
         didCollapseDuplicateFeeds ||
+        // The merge that follows a delivery saves this with this device's edits.
+        (didDropDeletedFeeds && this.deliveryReload === null) ||
         hydrated.didChange ||
         didNormalizeAndDedupeItems ||
         didClearMissingSavedArticlePaths ||
@@ -478,6 +516,100 @@ export class SettingsStore {
     const isV2 = this.settings.storageMode === "vault-shards-v2";
     const isMissingUserState = isV2 && hydrated.userStateLoaded === false;
     return !wasNullLoad && !isMissingUserState;
+  }
+
+  /**
+   * Drops feeds that this device deleted and a delivered file still lists. Their
+   * shards went with the delete, so they would come back empty (#2244). A feed whose shard is there stays, for the merge to settle:
+   * the other device kept it, and its articles, over the delete.
+   */
+  private dropFeedsDeletedHere(): boolean {
+    this.droppedFeedIds.clear();
+    if (this.settings.storageMode !== "vault-shards-v2") return false;
+    if (this.lastLoadedFile) this.ancestor.noteListedFeeds(this.lastLoadedFile);
+    const ancestor = this.loadAncestor();
+    if (!ancestor?.deletedFeeds?.length) return false;
+    this.settings.feeds = this.settings.feeds.filter((feed) => {
+      const isGone =
+        feed.feedId !== undefined &&
+        isFeedDeletedHere(ancestor, feed.feedId) &&
+        this.feedStorageRepository.getFeedShardHealth(feed) === "missing";
+      if (isGone && feed.feedId) {
+        this.droppedFeedIds.add(feed.feedId);
+        this.droppedFeeds.set(feed.feedId, feed);
+      }
+      return !isGone;
+    });
+    return this.droppedFeedIds.size > 0;
+  }
+
+  /**
+   * Puts back a dropped feed whose shard has arrived since: another device
+   * restored it after the delete, or still added articles to it (#2244). The
+   * load saves it as an edit made meanwhile.
+   */
+  private async restoreDroppedFeeds(): Promise<void> {
+    for (const [feedId, feed] of [...this.droppedFeeds]) {
+      const isListed = this.settings.feeds.some(
+        (entry) => entry.feedId === feedId || entry.url === feed.url,
+      );
+      const path = getFeedShardPath(this.settings.storageFolder, feedId);
+      if (!isListed && !(await this.app.vault.adapter.exists(path))) continue;
+      this.droppedFeeds.delete(feedId);
+      if (isListed) continue;
+      this.settings.feeds.push({ ...feed, items: [] });
+    }
+  }
+
+  /**
+   * Forgets a dropped feed that a delivered file no longer lists: the other
+   * device took the delete, so a shard that arrives later is an old one (#2244).
+   */
+  private forgetAgreedDeletes(file: Record<string, unknown>): void {
+    if (!Array.isArray(file.feeds)) return;
+    const listed = new Set(
+      (file.feeds as Partial<Feed>[]).map((feed) => feed?.feedId),
+    );
+    for (const feedId of [...this.droppedFeeds.keys()]) {
+      if (!listed.has(feedId)) this.droppedFeeds.delete(feedId);
+    }
+  }
+
+  /** The delivered file without the feeds its load dropped (#2244). */
+  private withoutDroppedFeeds(
+    file: Record<string, unknown>,
+  ): Record<string, unknown> {
+    if (this.droppedFeedIds.size === 0 || !Array.isArray(file.feeds)) {
+      return file;
+    }
+    const feeds = (file.feeds as Partial<Feed>[]).filter(
+      (feed) => !this.droppedFeedIds.has(feed?.feedId ?? ""),
+    );
+    return { ...file, feeds };
+  }
+
+  private async notifyClearedAssociations(
+    updates: SavedArticleAssociationUpdate[],
+  ): Promise<void> {
+    if (updates.length === 0) return;
+    await this.options.notifySavedArticleAssociationUpdates(updates);
+  }
+
+  /**
+   * Queues an article-state save when the load replayed changes of this device
+   * that `user-state.json` does not hold, or kept state of a feed that another
+   * device deleted (#2258). Sync keeps only one device's copy of
+   * the file, so without this save the other devices would not see them until
+   * the next change made here (#2229). The written file covers every replayed
+   * change, so loading it again queues nothing.
+   */
+  private shareReplayedArticleState(
+    wasNullLoad: boolean,
+    hydrated: Awaited<ReturnType<FeedStorageRepository["hydrateSettings"]>>,
+  ): void {
+    if (!this.isTrustedLoad(wasNullLoad, hydrated)) return;
+    if (!this.feedStorageRepository.userStateLacksChangesOfThisDevice()) return;
+    void this.queueArticleStateSave();
   }
 
   /**
@@ -519,6 +651,7 @@ export class SettingsStore {
     const loadGeneration = ++this.settingsLoadGeneration;
     const isInitialLoad = !this.hasStartedSettingsLoad;
     this.hasStartedSettingsLoad = true;
+    const replaced = this.captureReplacedSettings(isInitialLoad);
     this.wasNullSettingsLoad = false;
     this.loadDepth += 1;
     const releaseLoadGate = this.closeLoadGate();
@@ -549,7 +682,9 @@ export class SettingsStore {
       const mergedSettings = Object.assign({}, DEFAULT_SETTINGS, data ?? {});
       const originalSettingsJson = serializeWithoutArticles(mergedSettings);
       const loadedItemsByFeedId = this.collectLoadedItems();
+      const lastSaved = this.feedStorageRepository.lastSavedSettings();
       this.options.setSettings(loadAndNormalizeSettings(data));
+      this.hasFailedLoadDefaults = false;
       // A fresh install has no data.json yet. Record the installed release
       // in memory so the first real save stores it, and What's New does not
       // treat a brand-new user as upgrading on their next launch. A synced
@@ -562,25 +697,23 @@ export class SettingsStore {
       if (this.options.hasFolderService()) {
         this.options.bindSettingsBackedServices();
       }
-      // A fresh install keeps its feed shards and article state inside the
-      // plugin folder, so uninstalling the plugin removes them too. Only a
-      // null load is changed: existing installs keep the vault folder they
-      // already use, and a synced data.json that arrives later replaces this.
-      if (data === null) {
-        const pluginDir = normalizePath(this.resolvePluginDir());
-        this.settings.metadataStorageFolder = `${pluginDir}/data`;
-        this.settings.storageFolder = `${pluginDir}/data/feeds`;
-      }
+      if (data === null) this.useFreshInstallStorage();
       // Two feeds sharing a feedId cannot both be refreshed or opened, since
       // lookups take the first match. Heal it before anything reads the list
       // (#1764).
       const didCollapseDuplicateFeeds = this.collapseDuplicateFeeds();
       const didMigrateKeywordRules = this.options.migrateLegacySettings();
       await this.options.repairMissingFolderPathsForFeeds();
+      // Taken before the slow shard reads, so an edit made meanwhile shows.
+      this.loadedSnapshot = this.feedStorageRepository.snapshotSettings(
+        this.settings,
+      );
+      await this.restoreDroppedFeeds();
       const hydrated = await this.feedStorageRepository.hydrateSettings(
         this.settings,
         loadedItemsByFeedId,
       );
+      const didDropDeletedFeeds = this.dropFeedsDeletedHere();
       storageLog("Settings hydrated", {
         mode: this.settings.storageMode,
         folder: this.settings.storageFolder,
@@ -604,37 +737,38 @@ export class SettingsStore {
       // itself: it runs while the write gate is still closed (#1520).
       await this.feedStorageRepository.completeUserStateLoad();
       this.seedAncestor(wasNullLoad, isInitialLoad);
+      const didKeepEdits = this.keepEditsMadeDuringLoad(
+        replaced,
+        lastSaved,
+        wasNullLoad,
+        this.isTrustedLoad(wasNullLoad, hydrated),
+      );
       releaseLoadGate();
       const shouldSave = this.shouldSaveAfterLoad({
         wasNullLoad,
         hydrated,
         didMigrateKeywordRules,
         didCollapseDuplicateFeeds,
+        didDropDeletedFeeds,
         didNormalizeAndDedupeItems,
         didClearMissingSavedArticlePaths:
           savedArticleAssociationUpdates.length > 0,
         originalSettingsJson,
       });
-      if (shouldSave) {
-        // On the first load, onload() has not initialized the services yet,
-        // and this save's backup snapshot needs the backup service.
-        if (!this.options.hasBackupService()) {
-          this.options.initializeSettingsBackedServices();
-        }
-        await this.options.saveSettings(
+      if (shouldSave || didKeepEdits) {
+        await this.saveAfterLoad(
           this.loadSaveOptions(
             didMigrateKeywordRules,
             didCollapseDuplicateFeeds,
+            didKeepEdits,
           ),
+          didKeepEdits,
         );
       }
+      this.shareReplayedArticleState(wasNullLoad, hydrated);
       // A load that saved has already taken the baseline; this is a no-op then.
       await this.recordRecoveryBaseline(wasNullLoad, hydrated);
-      if (savedArticleAssociationUpdates.length > 0) {
-        await this.options.notifySavedArticleAssociationUpdates(
-          savedArticleAssociationUpdates,
-        );
-      }
+      await this.notifyClearedAssociations(savedArticleAssociationUpdates);
       this.options.getAutoRefreshScheduler()?.reschedule();
       // A successful load ends any recovery from an unreadable pointer.
       this.pendingMetadataFolder = null;
@@ -647,6 +781,7 @@ export class SettingsStore {
         }`,
       );
       this.options.setSettings(structuredClone(DEFAULT_SETTINGS));
+      this.hasFailedLoadDefaults = true;
       if (this.options.hasFolderService()) {
         this.options.bindSettingsBackedServices();
       }
@@ -657,6 +792,43 @@ export class SettingsStore {
     } finally {
       this.loadDepth -= 1;
       releaseLoadGate();
+    }
+  }
+
+  /**
+   * A fresh install keeps its feed shards and article state inside the plugin
+   * folder, so uninstalling the plugin removes them too. Only a null load is
+   * changed: existing installs keep the vault folder they already use, and a
+   * synced data.json that arrives later replaces this.
+   */
+  private useFreshInstallStorage(): void {
+    const pluginDir = normalizePath(this.resolvePluginDir());
+    this.settings.metadataStorageFolder = `${pluginDir}/data`;
+    this.settings.storageFolder = `${pluginDir}/data/feeds`;
+  }
+
+  /**
+   * Saves what a load changed. When that includes an edit made meanwhile, a
+   * failure must not read as a failed load, which would replace the settings
+   * with defaults and lose the edit (#2227); the next save writes it.
+   */
+  private async saveAfterLoad(
+    options: PersistSettingsOptions | undefined,
+    didKeepEdits: boolean,
+  ): Promise<void> {
+    // On the first load, onload() has not initialized the services yet, and
+    // this save's backup snapshot needs the backup service.
+    if (!this.options.hasBackupService()) {
+      this.options.initializeSettingsBackedServices();
+    }
+    try {
+      await this.options.saveSettings(options);
+    } catch (error) {
+      if (!didKeepEdits) throw error;
+      storageError("Could not save edits made during a load", error);
+      if (this.loadedSnapshot) {
+        this.feedStorageRepository.resetLastSavedSettings(this.loadedSnapshot);
+      }
     }
   }
 
@@ -674,6 +846,106 @@ export class SettingsStore {
     this.ancestor.seedIfMissing(
       this.settings as unknown as Record<string, unknown>,
     );
+  }
+
+  /**
+   * The settings a reload is about to replace, with the file they came from, so
+   * edits still made to them while it runs can be kept (#2227). Null when they
+   * are not this device's own loaded settings, such as the defaults a failed or
+   * empty load left. Called before the load closes the write gate.
+   */
+  private captureReplacedSettings(
+    isInitialLoad: boolean,
+  ): SettingsBeforeReload | null {
+    if (isInitialLoad || this.settingsLoadFailed) return null;
+    if (this.wasNullSettingsLoad) return null;
+    if (this.settings.storageMode !== "vault-shards-v2") return null;
+    return this.describeSettingsBeforeReload();
+  }
+
+  /**
+   * Puts edits made while the load ran into the loaded settings, and returns
+   * whether there were any to save (#2227). Saves are suppressed during a load,
+   * so without this an edit to the replaced settings was gone, and one to the
+   * loaded settings was never written. When another device's `data.json` was
+   * loaded, `keepEditsAfterDelivery` merges the replaced settings instead.
+   * A load without a `user-state.json` keeps them too, but does not save: the
+   * file may still be syncing in, so they wait for the next save.
+   * Runs without an await, so no edit can land in between.
+   */
+  private keepEditsMadeDuringLoad(
+    replaced: SettingsBeforeReload | null,
+    lastSaved: Record<string, unknown> | null,
+    wasNullLoad: boolean,
+    isTrustedLoad: boolean,
+  ): boolean {
+    if (wasNullLoad) return false;
+    if (this.settings.storageMode !== "vault-shards-v2") return false;
+    if (this.settingsLoadFailed || this.loadedSnapshot === null) return false;
+    const live = this.feedStorageRepository.snapshotSettings(this.settings);
+    const canCarry =
+      replaced !== null && lastSaved !== null && this.isSameFile(replaced);
+    const { merged, groups } = findEditsDuringLoad(
+      this.loadedSnapshot,
+      live,
+      canCarry
+        ? {
+            saved: lastSaved,
+            memory: this.feedStorageRepository.snapshotSettings(
+              replaced.memory,
+            ),
+          }
+        : null,
+    );
+    if (groups.length === 0) return false;
+    storageLog("Kept edits made while settings were loading", { groups });
+    this.adoptOverLoadedFeeds(merged, live, replaced?.memory.feeds ?? []);
+    if (isTrustedLoad) return true;
+    // Counted as unsaved, so the next save writes them.
+    this.feedStorageRepository.resetLastSavedSettings(this.loadedSnapshot);
+    return false;
+  }
+
+  /** Whether the load read the `data.json` this device already had. */
+  private isSameFile(before: SettingsBeforeReload): boolean {
+    const metadataPath = getMetadataPath(this.settings);
+    return (
+      this.lastLoadedFile !== null &&
+      (metadataPath ? `${metadataPath}/data.json` : null) === before.filePath &&
+      comparableSnapshotJson(this.lastLoadedFile) === before.fileComparable
+    );
+  }
+
+  /**
+   * Adopts merged settings, taking the articles of a feed the load did not know
+   * from the replaced settings, and a kept rename into the loaded articles.
+   */
+  private adoptOverLoadedFeeds(
+    merged: Record<string, unknown>,
+    live: Record<string, unknown>,
+    replacedFeeds: readonly Feed[],
+  ): void {
+    const known = new Set(this.settings.feeds.map((feed) => feed.feedId));
+    const loadedTitles = new Map(
+      ((this.loadedSnapshot?.feeds ?? []) as Feed[]).map((feed) => [
+        feed.feedId,
+        feed.title,
+      ]),
+    );
+    const adopted = this.adoptMergedSettings(merged, live);
+    for (const feed of this.settings.feeds) {
+      if (!known.has(feed.feedId)) {
+        const replaced = replacedFeeds.find((f) => f.feedId === feed.feedId);
+        if (replaced) feed.items = replaced.items;
+      } else if ((loadedTitles.get(feed.feedId) ?? feed.title) !== feed.title) {
+        for (const item of feed.items) item.feedTitle = feed.title;
+      }
+    }
+    if (adopted.length === 0) return;
+    // The services hold the lists the adoption replaced.
+    if (this.options.hasFolderService()) {
+      this.options.bindSettingsBackedServices();
+    }
   }
 
   /** The articles each feed holds now, so a reload can keep them (#1441). */
@@ -754,12 +1026,62 @@ export class SettingsStore {
           );
           if (matches.every(Boolean)) return;
         }
-        const before = this.captureBeforeReload();
-        await this.options.loadSettings();
-        if (before !== null) await this.keepEditsAfterDelivery(before);
+        // The reload replaces the settings, which would leave the edit of a
+        // save that is still writing out of `data.json` (#2227).
+        await this.reloadAfterDelivery();
         await this.options.refreshDashboardViews();
       })();
     }, 1500);
+  }
+
+  private isStorageBusy(): boolean {
+    return (
+      this.loadGate !== null ||
+      this.deliveryReload !== null ||
+      this.runningSaves.size > 0
+    );
+  }
+
+  /** Resolves once no load, delivery merge or save is running. */
+  private async settleStorageWork(): Promise<void> {
+    while (this.isStorageBusy()) {
+      if (this.deliveryReload) await this.deliveryReload;
+      await this.settleLoadGate();
+      await Promise.allSettled([...this.runningSaves]);
+    }
+  }
+
+  /**
+   * Loads what another device delivered, keeping this device's own edits. One
+   * at a time: a reload that started between another's load and its merge closed
+   * the write gate, so the merge was skipped and the edits were lost (#2227).
+   */
+  private async reloadAfterDelivery(): Promise<void> {
+    // Several reloads can wait for the same work and wake together, so the one
+    // that comes second has to see the first; no await may follow this check.
+    while (this.isStorageBusy()) await this.settleStorageWork();
+    let finish: () => void = () => {};
+    this.deliveryReload = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    try {
+      const before = this.captureBeforeReload();
+      await this.options.loadSettings();
+      if (before !== null) await this.keepEditsAfterDelivery(before);
+      this.forgetRemovedArticleState();
+    } finally {
+      this.deliveryReload = null;
+      finish();
+    }
+  }
+
+  /**
+   * Once a delivery is merged, a feed that is gone was deleted on both devices.
+   * Its article state must not return if the feed is added again (#2258).
+   */
+  private forgetRemovedArticleState(): void {
+    if (this.settingsLoadFailed || this.wasNullSettingsLoad) return;
+    this.feedStorageRepository.forgetUnlistedArticleState(this.settings);
   }
 
   /**
@@ -803,10 +1125,16 @@ export class SettingsStore {
   }
 
   /** Whether `user-state.json` holds a change this device has not loaded. */
-  private hasUnseenUserStateChange(): Promise<boolean> {
+  private async hasUnseenUserStateChange(): Promise<boolean> {
     const path = this.userStatePath();
-    return this.ownWrites.hasUnseenChange(path, (file) =>
-      this.readWatchedFile(file),
+    // A damaged file leaves no record to compare the next one with (#2268).
+    return (
+      (await this.ownWrites.hasUnseenChange(path, (file) =>
+        this.readWatchedFile(file),
+      )) ||
+      (await this.feedStorageRepository.hasUserStateArrivedAfterRestore(
+        this.settings,
+      ))
     );
   }
 
@@ -865,6 +1193,36 @@ export class SettingsStore {
     void this.options.refreshDashboardViews();
   }
 
+  /** Whether `data.json` holds a change this device has not loaded. */
+  private async hasUnseenSettingsChange(): Promise<boolean> {
+    const metadataPath = getMetadataPath(this.settings);
+    if (metadataPath) {
+      return this.ownWrites.hasUnseenChange(
+        `${metadataPath}/data.json`,
+        (file) => this.readWatchedFile(file),
+      );
+    }
+    const current = await this.options.loadData();
+    return this.describePluginData(current) !== this.pluginDataBaseline;
+  }
+
+  /**
+   * Loads every synced change still waiting for its reload, so that an import
+   * replaces it, and a failed import restores it, as part of the current data
+   * (#2127). A save alone would merge a synced `data.json` into the imported
+   * one. A changed `data.json` gets the full reload its arrival would have run,
+   * which also reads `user-state.json` and the articles of synced feeds.
+   */
+  async loadUnseenChangesBeforeImport(): Promise<void> {
+    if (this.settingsLoadFailed) return;
+    await this.settleStorageWork();
+    if (await this.hasUnseenSettingsChange()) {
+      await this.reloadAfterDelivery();
+      return;
+    }
+    await this.loadUnseenChangesBeforeSave();
+  }
+
   /**
    * Reacts to Obsidian's callback for the plugin's own `data.json` changing
    * outside the plugin, for example when Obsidian Sync delivers another
@@ -892,11 +1250,20 @@ export class SettingsStore {
   /**
    * Takes what a reload replaces, before it runs: the settings object, and the
    * comparable content of the file this device last wrote or loaded. Null
-   * outside Shard v2 and during a load.
+   * outside Shard v2 and during a load. Also null when a failed or empty load
+   * left the defaults in memory: merged as this device's settings, their empty
+   * feed list would delete every feed (#2227).
    */
   private captureBeforeReload(): SettingsBeforeReload | null {
     if (this.settings.storageMode !== "vault-shards-v2") return null;
     if (this.loadDepth > 0 || this.loadGate) return null;
+    if (this.wasNullSettingsLoad || this.hasFailedLoadDefaults) {
+      return null;
+    }
+    return this.describeSettingsBeforeReload();
+  }
+
+  private describeSettingsBeforeReload(): SettingsBeforeReload {
     const metadataPath = getMetadataPath(this.settings);
     const filePath = metadataPath ? `${metadataPath}/data.json` : null;
     return {
@@ -906,7 +1273,18 @@ export class SettingsStore {
         : this.pluginDataBaseline,
       filePath,
       itemsBefore: this.collectLoadedItems(),
+      ancestor: this.loadAncestor(),
     };
+  }
+
+  /** Without a readable one, the delivered file stands. */
+  private loadAncestor(): SettingsAncestor | null {
+    try {
+      return this.ancestor.load();
+    } catch (error) {
+      storageLog("Could not read the settings ancestor", { error });
+      return null;
+    }
   }
 
   /**
@@ -962,15 +1340,20 @@ export class SettingsStore {
     before: SettingsBeforeReload,
     file: Record<string, unknown>,
   ): Promise<void> {
-    const ancestor = this.ancestor.load();
-    this.ancestor.record(file);
+    const ancestor = before.ancestor;
+    // Unrecorded, a dropped feed reads as added if the other device keeps it.
+    const merging = this.withoutDroppedFeeds(file);
+    this.forgetAgreedDeletes(file);
+    this.ancestor.record(merging);
     if (ancestor === null) return;
     const result = mergeSettingsAgainstAncestor(
       ancestor,
-      file,
+      merging,
       before.memory as unknown as Record<string, unknown>,
       { diskWinsConflicts: true },
     );
+    // 2.9 never blocks writes after a delivery, so the merge is written.
+    this.ancestor.settle(file, result.merged, true);
     if (result.conflicts.length > 0 || result.conflictEntries.length > 0) {
       storageLog("Settings changed on both sides; keeping the delivered", {
         groups: result.conflicts,
@@ -987,13 +1370,24 @@ export class SettingsStore {
         .filter((group) => group in result.merged)
         .map((group) => [group, result.merged[group]]),
     );
+    // An edit made to the loaded settings since the load is newer (#2227).
+    const live = this.feedStorageRepository.snapshotSettings(this.settings);
     const applied = this.adoptMergedSettings(
-      this.normalizeKeptGroups(file, keptGroups),
-      {},
+      mergeOverLiveSettings(
+        this.loadedSnapshot ?? live,
+        live,
+        this.normalizeKeptGroups(file, keptGroups),
+      ),
+      live,
     );
     for (const feed of this.settings.feeds) {
-      const items = before.itemsBefore.get(feed.feedId ?? "");
-      if (feed.items.length === 0 && items) feed.items = items;
+      if (feed.items.length > 0) continue;
+      // A feed added after the reload started is not in `itemsBefore` (#2227).
+      const items =
+        before.itemsBefore.get(feed.feedId ?? "") ??
+        before.memory.feeds.find((entry) => entry.feedId === feed.feedId)
+          ?.items;
+      if (items) feed.items = items;
     }
     storageLog("Kept edits made here over a delivered settings file", {
       groups: applied,
@@ -1374,12 +1768,36 @@ export class SettingsStore {
         await this.savePluginData(settingsData);
         storageLog("Metadata saved to plugin default location");
       }
+      this.noteOwnSettingsWrite(settingsData);
     };
   }
 
+  /** A failure only costs a later merge its hint, so it never fails the save. */
+  private noteOwnSettingsWrite(written: RssDashboardSettings): void {
+    if (this.settings.storageMode !== "vault-shards-v2") return;
+    try {
+      this.ancestor.noteOwnWrite(written as unknown as Record<string, unknown>);
+    } catch (error) {
+      storageLog("Could not record this device's settings write", { error });
+    }
+  }
+
   async saveSettings(options: PersistSettingsOptions = {}): Promise<void> {
-    await this.loadUnseenChangesBeforeSave();
-    if (this.isPersistenceSuppressed()) return;
+    const save = this.runSave(options);
+    this.runningSaves.add(save);
+    try {
+      await save;
+    } finally {
+      this.runningSaves.delete(save);
+    }
+  }
+
+  private async runSave(options: PersistSettingsOptions): Promise<void> {
+    if (!options.unseenChangesLoaded) await this.loadUnseenChangesBeforeSave();
+    if (this.isPersistenceSuppressed()) {
+      if (options.requireWrite) throw new StorageWriteBlockedError();
+      return;
+    }
     // Any queued change must be on disk before this write folds the journal
     // into the snapshot and advances its checkpoint (#1387).
     await this.settleJournalAppends();
@@ -1397,6 +1815,9 @@ export class SettingsStore {
         options,
       );
       storageLog("saveSettings completed", result);
+      // The save loaded synced articles, so their pending reload finds nothing
+      // new and would not show them (#2228).
+      if (result.mergedShardCount) void this.options.refreshDashboardViews();
       try {
         await this.autoBackupCoordinator.recordPersistedChange();
       } catch (error) {
