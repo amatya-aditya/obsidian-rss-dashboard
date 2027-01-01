@@ -165,8 +165,8 @@ before publishing the stable draft:
       file. This is a local approximation, not a promise that every evolving
       directory-scanner rule and severity is identical.
 - [ ] After the tag workflow creates the draft, download `main.js`,
-      `manifest.json`, `styles.css`, and `rss-dashboard.spdx.json`. Compare the
-      first three files byte-for-byte with the outputs from the clean archive.
+      `manifest.json`, and `styles.css`. Compare the
+      three files byte-for-byte with the outputs from the clean archive.
       Verify build provenance for each against the exact source commit and tag,
       and verify the SBOM attestation. Keep the draft unpublished until all
       comparisons and verifications pass.
