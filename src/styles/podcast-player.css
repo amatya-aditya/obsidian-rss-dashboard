@@ -816,13 +816,15 @@
 
 /* The arrow points at the bar, with 1px between its tip and the bar. */
 .rss-reader-podcast-container .seek-bar-marker.seek-bar-note-marker::before {
-  width: 10px;
-  height: 7px;
+  width: 0;
+  height: 0;
   margin-bottom: 1px;
+  border-style: solid;
+  border-width: 7px 5px 0;
+  border-color: var(--rss-podcast-note-marker-color) transparent transparent;
   border-radius: 0;
-  background: var(--rss-podcast-note-marker-color);
+  background: none;
   box-shadow: none;
-  clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
 
 .seek-bar-marker-preview {

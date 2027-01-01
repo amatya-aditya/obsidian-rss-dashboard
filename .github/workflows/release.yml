@@ -49,8 +49,8 @@ jobs:
           cp main.js manifest.json styles.css release/
 
       # esbuild bundles only production dependencies into main.js, so the
-      # SBOM leaves out dev dependencies. It's published with the release and
-      # attested against the release assets below.
+      # SBOM leaves out dev dependencies. It isn't a release asset, because
+      # Obsidian doesn't download it. The attestation below carries it.
       - name: Generate SBOM for bundled dependencies
         run: npm sbom --omit dev --sbom-format spdx --sbom-type library > release/rss-dashboard.spdx.json
 
@@ -128,5 +128,4 @@ jobs:
             "${release_flags[@]}" \
             release/main.js \
             release/manifest.json \
-            release/styles.css \
-            release/rss-dashboard.spdx.json
+            release/styles.css
