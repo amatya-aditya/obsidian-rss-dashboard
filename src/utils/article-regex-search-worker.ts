@@ -78,7 +78,7 @@ function createBrowserSearchWorker(view: Window): SearchWorker {
   const url = browserWindow.URL.createObjectURL(blob);
   let worker: SearchWorker;
   try {
-    worker = new browserWindow.Worker(url) as SearchWorker;
+    worker = new browserWindow.Worker(url);
   } finally {
     browserWindow.URL.revokeObjectURL(url);
   }

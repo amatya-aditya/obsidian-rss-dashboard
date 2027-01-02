@@ -360,7 +360,7 @@ This prevents thrashing the vault adapter during long playback sessions while en
 **Build Verification**: ✅ GitHub artifact attestations
 
 - Every release built by the release workflow attests `main.js`, `styles.css`, and `manifest.json` with signed build provenance, which ties each file to the commit and workflow run that built it
-- Each release also publishes a software bill of materials, `rss-dashboard.spdx.json` (SPDX), listing the third-party packages bundled into `main.js`, attested against the same files
+- Each release also has a signed software bill of materials (SPDX) listing the third-party packages bundled into `main.js`, attested against the same files. It is stored in the attestation, not attached to the release; add `--format json` to the second command below to read it
 - To verify a downloaded release file with the [GitHub CLI](https://cli.github.com/):
 
   ```bash

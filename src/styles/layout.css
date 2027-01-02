@@ -155,6 +155,6 @@
   padding: 0;
   border: 0;
   overflow: hidden;
-  clip-path: inset(50%);
+  opacity: 0;
   white-space: nowrap;
 }
