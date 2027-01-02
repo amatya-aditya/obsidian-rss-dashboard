@@ -283,9 +283,10 @@ SOFTWARE.
 
 ## Release SBOM
 
-Every release also publishes `rss-dashboard.spdx.json`, a machine-readable
-[SPDX](https://spdx.dev/) software bill of materials generated from the
-plugin's production dependencies (`npm sbom --omit dev`). The SBOM is an
+Every release also has a machine-readable [SPDX](https://spdx.dev/) software
+bill of materials generated from the plugin's production dependencies
+(`npm sbom --omit dev`). It is stored in a signed GitHub attestation (see
+[docs/SECURITY.md](docs/SECURITY.md)), not attached to the release. The SBOM is an
 inventory for release verification and provenance. It does not carry the
 copyright lines or the license texts, so it does not by itself satisfy the
 attribution requirements above; this file is the human-readable notice that

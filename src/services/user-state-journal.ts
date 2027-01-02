@@ -496,7 +496,7 @@ function trimOutdatedRecords(
     if (record.deviceId !== deviceId) continue;
     if (!isCoveredByCheckpoint(record, checkpointByDevice)) continue;
     const key = `${record.feedId}:${record.guid}`;
-    const state = states[key] as ArticleUserState | undefined;
+    const state = states[key];
     const { clearedFields = [], ...values } = record.changes;
     const isCurrent = (field: string, value: unknown): boolean => {
       const current =

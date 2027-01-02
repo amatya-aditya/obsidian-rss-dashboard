@@ -422,7 +422,7 @@ git push --set-upstream origin release/2.3.0 --tags
 
 Use `--set-upstream` on the first push of a new release branch so your local branch tracks `origin/release/...` and tools like VS Code stop showing `Publish Branch`.
 
-Pushing the Beta tag triggers this repo's GitHub Actions release workflow, which builds the plugin and creates a GitHub pre-release with the standard Obsidian assets attached (`main.js`, `manifest.json`, `styles.css`). The workflow also attaches an SBOM (`rss-dashboard.spdx.json`) and emits GitHub artifact attestations (build provenance and the SBOM) for `main.js`, `styles.css`, and `manifest.json`, so release assets are verifiable. See **Build & Distribution** in [docs/SECURITY.md](docs/SECURITY.md) for the verification commands.
+Pushing the Beta tag triggers this repo's GitHub Actions release workflow, which builds the plugin and creates a GitHub pre-release with the standard Obsidian assets attached (`main.js`, `manifest.json`, `styles.css`). The workflow also emits GitHub artifact attestations (build provenance and an SBOM) for `main.js`, `styles.css`, and `manifest.json`, so release assets are verifiable. See **Build & Distribution** in [docs/SECURITY.md](docs/SECURITY.md) for the verification commands.
 
 If the workflow is unavailable for any reason, create the GitHub release manually from the same tag and upload those files yourself. Manual uploads do not create attestations — for compliance, re-run the release workflow from the tag afterward so attestations are generated in GitHub Actions.
 
