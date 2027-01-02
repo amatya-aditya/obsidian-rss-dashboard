@@ -32,11 +32,11 @@ Only when the repo has none, use the fallback template below.
 
 The three ideas this skill adds map onto whichever template applies:
 
-| Idea                 | Repo template, usually                                  | Fallback template |
-| -------------------- | ------------------------------------------------------- | ----------------- |
-| Summary + one visual | `## Summary`                                            | `## Summary`      |
-| Evidence             | `## Before / After`, `## Testing` / `### Test Evidence` | `## Evidence`     |
-| Merge Danger         | `## Risk and Rollback`                                  | `## Merge Danger` |
+| Idea                 | Repo template, usually            | Fallback template |
+| -------------------- | --------------------------------- | ----------------- |
+| Summary + one visual | `## Summary`                      | `## Summary`      |
+| Evidence             | `## Before / After`, `## Testing` | `## Evidence`     |
+| Merge Danger         | `## Risk and rollback`            | `## Merge Danger` |
 
 Fill every section of the repo template. Leave its checkboxes unticked unless the
 statement is true, and name what is still missing rather than claiming it passed.
