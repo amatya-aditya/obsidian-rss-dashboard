@@ -61,11 +61,9 @@ Import and export your subscriptions as OPML. Support for RSS, Atom, JSON feeds,
 
 ![RSS Dashboard Discover page](assets/2.2/2.2_Discover.jpg)
 
-## Version 2.2.0 Demo
+## Version 2.8 Demo
 
-Version 2.2.0 demo (core experience remains similar).
-
-[![What's New in 2.2.0?](assets/2.2/video_thumbnail/2.2_Dashboard_video_thumbnail_youtube_icon.png)](https://www.youtube.com/watch?v=Lq2TRCZlqlQ)
+[![What’s New in Version 2.8?](assets/2.8/2.8_thumbnail_for_youtube_video_with_play_button.png)](https://youtu.be/4p_czLGbdaU)
 
 ## Installation
 
